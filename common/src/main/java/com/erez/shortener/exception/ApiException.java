@@ -14,7 +14,19 @@ public class ApiException extends ResponseStatusException {
     }
 
     public static ApiException unauthorized() {
-        return new ApiException(HttpStatus.UNAUTHORIZED, "Missing or invalid X-API-Key header");
+        return new ApiException(HttpStatus.UNAUTHORIZED, "Log in, or send a valid X-API-Key header");
+    }
+
+    public static ApiException wrongLogin() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "Wrong email or password");
+    }
+
+    public static ApiException wrongCurrentPassword() {
+        return new ApiException(HttpStatus.FORBIDDEN, "Enter your current password to change your email");
+    }
+
+    public static ApiException emailTaken() {
+        return new ApiException(HttpStatus.CONFLICT, "This email already has an account");
     }
 
     public static ApiException notFound() {

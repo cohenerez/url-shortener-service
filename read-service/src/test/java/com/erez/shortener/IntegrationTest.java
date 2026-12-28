@@ -1,7 +1,7 @@
 package com.erez.shortener;
 
 import com.erez.shortener.cache.RedirectCache;
-import com.erez.shortener.security.ApiKeys;
+import com.erez.shortener.security.SecretTokens;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -53,11 +53,11 @@ public abstract class IntegrationTest {
     @Autowired protected JdbcTemplate jdbc;
 
     private final HttpClient http = HttpClient.newHttpClient();
-    private long userId;
+    protected long userId;
 
     @BeforeEach
     void startClean() {
-        jdbc.execute("TRUNCATE users, urls, click_stats");
+        jdbc.execute("TRUNCATE users, sessions, urls, click_stats");
         Set<String> cached = redis.keys("shortener:url:*");
         if (!cached.isEmpty()) {
             redis.delete(cached);
@@ -68,7 +68,7 @@ public abstract class IntegrationTest {
 
     protected long addUser(String apiKey) {
         return jdbc.queryForObject("INSERT INTO users (name, api_key_hash) VALUES ('Test', ?) RETURNING id",
-                Long.class, ApiKeys.hash(apiKey));
+                Long.class, SecretTokens.hash(apiKey));
     }
 
     /** Stores a URL the way write-service does, but without caching it. Returns its id. */

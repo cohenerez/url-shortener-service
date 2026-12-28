@@ -16,11 +16,13 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 class RoutingTest {
 
     private static final StubService WRITE = new StubService("write-service");
+    private static final StubService FRONTEND = new StubService("frontend");
     private static final StubService READ = new StubService("read-service");
 
     @DynamicPropertySource
     static void services(DynamicPropertyRegistry registry) {
         registry.add("WRITE_SERVICE_URL", WRITE::url);
+        registry.add("FRONTEND_URL", FRONTEND::url);
         registry.add("READ_SERVICE_URL", READ::url);
     }
 
@@ -37,6 +39,12 @@ class RoutingTest {
                     .expectStatus().isOk()
                     .expectHeader().valueEquals("X-Service", service);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/, frontend", "/app, frontend", "/app/links/my-link, frontend", "/apple, read-service"})
+    void servesTheSiteUnderApp(String path, String service) {
+        client.get().uri(path).exchange().expectHeader().valueEquals("X-Service", service);
     }
 
     @Test

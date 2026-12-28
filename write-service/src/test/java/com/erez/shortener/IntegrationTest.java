@@ -64,7 +64,7 @@ public abstract class IntegrationTest {
 
     @BeforeEach
     void startClean() throws Exception {
-        jdbc.execute("TRUNCATE users, urls, click_stats");
+        jdbc.execute("TRUNCATE users, sessions, urls, click_stats");
         Set<String> cached = redis.keys("shortener:url:*");
         if (!cached.isEmpty()) {
             redis.delete(cached);
@@ -102,6 +102,7 @@ public abstract class IntegrationTest {
                 "SELECT code FROM click_stats LEFT JOIN urls ON id = url_id ORDER BY code", String.class);
     }
 
+    /** The key is an API key, a "session=..." cookie, or null. */
     protected HttpResponse<String> api(String method, String path, String key, Map<String, ?> body) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
@@ -109,7 +110,7 @@ public abstract class IntegrationTest {
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
         if (key != null) {
-            request.header("X-API-Key", key);
+            request.header(key.startsWith("session=") ? "Cookie" : "X-API-Key", key);
         }
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }

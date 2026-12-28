@@ -16,7 +16,7 @@ public final class ShortCodes {
 
     private static final String ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private static final Pattern ALIAS = Pattern.compile("[A-Za-z1-9_-][A-Za-z0-9_-]{2,31}");
-    private static final Set<String> RESERVED = Set.of("api", "actuator", "error", "admin", "login", "health", "static");
+    private static final Set<String> RESERVED = Set.of("api", "app", "actuator", "error", "admin", "login", "health", "static");
 
     private ShortCodes() {}
 

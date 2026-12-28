@@ -1,5 +1,5 @@
 # "docker compose up -d" starts only PostgreSQL and Redis.
-# "docker compose --profile app up --build" also starts the three applications.
+# "docker compose --profile app up --build" also starts the applications and the site.
 
 x-application: &application
   profiles: [app]
@@ -17,6 +17,7 @@ services:
     environment:
       WRITE_SERVICE_URL: http://write-service:8092
       READ_SERVICE_URL: http://read-service:8094
+      FRONTEND_URL: http://frontend:8096
     # The only application reachable from outside.
     ports: ["127.0.0.1:8090:8090"]
     healthcheck:
@@ -26,6 +27,17 @@ services:
     depends_on:
       write-service: {condition: service_healthy}
       read-service: {condition: service_healthy}
+      frontend: {condition: service_healthy}
+
+  # The React site. The gateway serves it under /app.
+  frontend:
+    profiles: [app]
+    mem_limit: 128m
+    build: ./frontend
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:8096/app/
+      interval: 2s
+      retries: 30
 
   write-service:
     <<: *application

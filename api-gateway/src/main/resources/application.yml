@@ -15,8 +15,12 @@ spring:
               # Must stay below the services' keep-alive timeout of 60 s. Otherwise the gateway
               # could reuse a connection at the moment the service closes it.
               max-idle-time: 10s
-          # The first match wins: changes go to write-service, everything else to read-service.
+          # The first match wins: the site, then changes to write-service, everything else to read-service.
           routes:
+            - id: frontend
+              uri: ${FRONTEND_URL:http://localhost:8096}
+              predicates:
+                - Path=/,/app/**
             - id: write-service
               uri: ${WRITE_SERVICE_URL:http://localhost:8092}
               predicates:

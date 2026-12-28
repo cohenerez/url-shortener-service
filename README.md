@@ -1,15 +1,16 @@
 # URL shortener
 
 Turns long URLs into short links, redirects visitors, and reports clicks.
-Built with Java 21, Spring Boot 3, Spring Data JPA, Redis and PostgreSQL.
+Built with Java 21, Spring Boot 3, Spring Data JPA, Redis, PostgreSQL and React.
 
-![The gateway sends changes to the write service and reads to the read service. Both use Redis and PostgreSQL.](docs/architecture.svg)
+![The gateway serves the React site under /app. It sends changes to the write service and reads to the read service. Both use Redis and PostgreSQL.](docs/architecture.svg)
 
 | Module | Port | Purpose |
 | --- | --- | --- |
 | `api-gateway` | 8090 | The only public entry point. Sends each request to the right service. |
-| `write-service` | 8092 | Creates, changes and deletes links, and registers users. Creates the database tables and deletes expired links. |
+| `write-service` | 8092 | Creates, changes and deletes links, and handles sign-up, login and accounts. Creates the database tables and deletes expired links. |
 | `read-service` | 8094 | Redirects visitors, counts clicks, and shows owners their links and statistics. |
+| `frontend` | 8096 | The React site: login, creating links and QR codes, statistics, and the account page. |
 | `common` | | Code both services share: the cache format, API key check, error format and database schema. |
 
 The services run and scale independently. If one is down, the other keeps working.
@@ -20,6 +21,17 @@ You need Docker. Run these commands from this folder. To run everything in conta
 
 ```sh
 docker compose --profile app up --build
+```
+
+Then open http://localhost:8090 and create an account.
+
+To work on the site, keep that running and start the development server, which needs Node.js 22 or later.
+It shows changes at once at http://localhost:5173/app/.
+
+```sh
+cd frontend
+npm install
+npm run dev
 ```
 
 To run the applications from source instead (needs Java 21 and Maven), start each one in its own
@@ -33,11 +45,13 @@ java -jar read-service/target/read-service.jar
 java -jar api-gateway/target/api-gateway.jar
 ```
 
-The API is at http://localhost:8090. Run the tests with `mvn -T 3 test`; they start their own databases.
+The API is at http://localhost:8090. The site is not part of this; use the development server above. Run the tests with `mvn -T 3 test`; they start their own databases.
 
 ## API
 
-Everything under `/api/v1/urls` needs an `X-API-Key` header, and shows only your own links.
+Everything under `/api/v1/urls` and `/api/v1/account` needs a login, and shows only your own data. Scripts
+send an `X-API-Key` header. The site uses a session cookie, which it gets by signing up or logging in.
+These are separate kinds of users: API users have no password, and site users have no API key.
 
 ```sh
 # Register. The key is shown only once.
@@ -54,6 +68,11 @@ curl -X POST localhost:8090/api/v1/urls -H "X-API-Key: $KEY" -H 'Content-Type: a
 | `GET /api/v1/urls?limit=50&before=` | read | List, newest first. Pass `nextBefore` as `before` for the next page. |
 | `GET /api/v1/urls/{code}` | read | Show one |
 | `GET /api/v1/urls/{code}/analytics?from=&to=` | read | Clicks per day (UTC) and top referrers. Default: the last 30 days. |
+| `GET /api/v1/account` | read | Your name and email |
+| `PUT /api/v1/account` | write | Change `name` and `email`. A new email also needs `currentPassword`. |
+| `POST /api/v1/auth/signup` | write | Create a site account from `name`, `email` and `password`, and log in. Email already in use: 409. |
+| `POST /api/v1/auth/login` | write | Log in with `email` and `password` |
+| `POST /api/v1/auth/logout` | write | End the session |
 | `POST /api/v1/users` | write | Register and get an API key |
 | `POST /api/v1/urls` | write | Create a short URL. Alias already in use: 409. |
 | `PUT /api/v1/urls/{code}` | write | Replace `longUrl` and `expiresAt`. Leaving out `expiresAt` removes the expiration. |
@@ -64,7 +83,7 @@ Errors use the standard `application/problem+json` format. If a service is down,
 
 ## The code
 
-Each module is divided into layers, all under the package `com.erez.shortener`. A request enters at a
+Each Java module is divided into layers, all under the package `com.erez.shortener`. A request enters at a
 controller, and only repositories talk to PostgreSQL.
 
 | Package | What belongs there | Examples |
@@ -75,13 +94,16 @@ controller, and only repositories talk to PostgreSQL.
 | `model` | JPA entities and other core types | `ShortUrl`, `User`, `ClickStats`, `RedirectTarget` |
 | `dto` | Data shown to API clients | `UrlResponse`, `DayClicks` |
 | `cache` | The Redis cache of redirect targets | `RedirectCache` |
-| `security` | API keys | `CurrentUserResolver`, `ApiKeys` |
-| `scheduler` | Jobs that run on a timer | `ExpiredUrlCleanup`, `RedisCheck` |
+| `security` | API keys and sessions | `CurrentUserResolver`, `SecretTokens` |
+| `scheduler` | Jobs that run on a timer | `ExpiredUrlCleanup`, `ExpiredSessionCleanup` |
 | `exception` | Errors and how they are answered | `ApiException`, `ApiExceptionHandler` |
 | `config` | Settings and Spring setup | `ShortenerProperties`, `JpaConfig` |
 
 A module has only the packages it needs. Read requests have little logic, so their controllers call the
 repositories directly. The gateway has no controllers: its routes are in its `application.yml`.
+
+The site is in `frontend/src`: `main.tsx` lists the pages, `api.ts` has every call to the API,
+`session.tsx` knows who is logged in, and `pages` has one file per page.
 
 ### Creating a link
 
@@ -118,21 +140,26 @@ sequenceDiagram
     Note over A: every 5 seconds, saves the totals<br>through ClickStatsRepository
 ```
 
-### API keys
+### Login
 
-A controller method that has a `User` parameter requires a valid `X-API-Key` header.
-`CurrentUserResolver` looks up the user, or answers 401. The database stores only a hash of each key.
+A controller method that has a `User` parameter requires a login. `CurrentUserResolver` finds the user by
+the `X-API-Key` header or the `session` cookie, or answers 401. The database stores only hashes of keys,
+session tokens and passwords (BCrypt).
+
+A session lasts 30 days. Page scripts cannot read its cookie, and browsers do not send it with requests
+from other sites. The site and the API share one address, so no CORS settings are needed.
 
 ### Database
 
 | Table | Entity | Contents |
 | --- | --- | --- |
-| `users` | `User` | Name and API key hash |
+| `users` | `User` | Name, and either an API key hash or an email and password hash |
+| `sessions` | `LoginSession` | Who is logged in on the site, and until when |
 | `urls` | `ShortUrl` | Code, long URL, owner, and expiration |
 | `click_stats` | `ClickStats` | Clicks per link, day and referrer |
 
 Flyway creates the tables from `common/src/main/resources/db/migration`; Hibernate never changes them. To
-change a table, add a new file such as `V2__add_something.sql` and update the entity. Do not edit a
+change a table, add a new file such as `V3__add_something.sql` and update the entity. Do not edit a
 migration that has already run.
 
 Saving clicks is the one native SQL query. It inserts a row or adds to it in a single step, which JPA
@@ -169,17 +196,20 @@ statistics, and the alias can be used again.
 
 ## Running in production
 
-- **`BASE_URL`** must be the public address, for example `https://sho.rt`. Set it for both services.
+- **`BASE_URL`** must be the public address, for example `https://sho.rt`. Set it for both services. With
+  `https`, the login cookie is sent only over HTTPS.
 - **Database and Redis** are set for both services with `DB_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`
   and `REDIS_PORT`. The passwords in `docker-compose.yml` are for local use only.
-- **The gateway** finds the services through `WRITE_SERVICE_URL` and `READ_SERVICE_URL`. To run several
+- **The gateway** finds the services through `WRITE_SERVICE_URL`, `READ_SERVICE_URL` and
+  `FRONTEND_URL`. To run several
   instances of a service, point its address at a load balancer.
 - **Redis** should use the `volatile-lru` eviction policy and `appendonly yes`, as in
   `docker-compose.yml`, so that the counter is neither evicted nor lost.
 - **Health checks** should use `/actuator/health/readiness` on ports 8091 (gateway), 8093 (write) and 8095
   (read). The plain `/actuator/health` reports DOWN when Redis is down, although the services still
   work. Metrics are at `/actuator/prometheus` on the same ports.
-- **Make only port 8090 public**, and add rate limiting there. There is none yet, and anyone can register.
+- **Make only port 8090 public**, and add rate limiting there. There is none yet, so anyone can
+  register, and nothing slows down password guessing.
 - **When updating**, deploy `write-service` first, because it applies database changes.
 
 ### Scale
@@ -207,4 +237,5 @@ The target is 1 billion URLs and 100 million daily users.
   in the database. They are never shown.
 - Codes look random but can be worked out from this source code. Do not rely on them to keep a URL secret.
 - Host names with underscores or non-ASCII letters are rejected. Use the `xn--` form for the latter.
+- Emails are not verified, and a forgotten password cannot be reset: the system does not send email.
 - Clicks include bots and link previews, except for `HEAD` requests.
