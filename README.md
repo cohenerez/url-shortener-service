@@ -3,17 +3,7 @@
 Turns long URLs into short links, redirects visitors, and reports clicks.
 Built with Java 21, Spring Boot 3, Spring Data JPA, Redis and PostgreSQL.
 
-```mermaid
-flowchart LR
-    Client <--> Gateway[API Gateway]
-    Gateway -- "POST, PUT, DELETE" --> Write[Write Service]
-    Gateway -- "GET" --> Read[Read Service]
-    Write <-- "next numbers" --> Counter[(Redis<br>global counter)]
-    Write -- "save" --> DB[(PostgreSQL)]
-    Write -- "keep up to date" --> Cache[(Redis<br>cache)]
-    Read <--> Cache
-    Read <--> DB
-```
+![The gateway sends changes to the write service and reads to the read service. Both use Redis and PostgreSQL.](docs/architecture.svg)
 
 | Module | Port | Purpose |
 | --- | --- | --- |
@@ -72,6 +62,90 @@ curl -X POST localhost:8090/api/v1/urls -H "X-API-Key: $KEY" -H 'Content-Type: a
 Aliases have 3 to 32 letters, digits, `-` or `_`, and cannot start with `0`.
 Errors use the standard `application/problem+json` format. If a service is down, the gateway answers 503.
 
+## The code
+
+Each module is divided into layers, all under the package `com.erez.shortener`. A request enters at a
+controller, and only repositories talk to PostgreSQL.
+
+| Package | What belongs there | Examples |
+| --- | --- | --- |
+| `controller` | HTTP requests and responses | `UrlWriteController`, `RedirectController` |
+| `service` | Business rules | `UrlWriteService`, `CounterService`, `ClickRecorder` |
+| `repository` | Database access with Spring Data JPA | `UrlWriteRepository`, `ClickStatsRepository` |
+| `model` | JPA entities and other core types | `ShortUrl`, `User`, `ClickStats`, `RedirectTarget` |
+| `dto` | Data shown to API clients | `UrlResponse`, `DayClicks` |
+| `cache` | The Redis cache of redirect targets | `RedirectCache` |
+| `security` | API keys | `CurrentUserResolver`, `ApiKeys` |
+| `scheduler` | Jobs that run on a timer | `ExpiredUrlCleanup`, `RedisCheck` |
+| `exception` | Errors and how they are answered | `ApiException`, `ApiExceptionHandler` |
+| `config` | Settings and Spring setup | `ShortenerProperties`, `JpaConfig` |
+
+A module has only the packages it needs. Read requests have little logic, so their controllers call the
+repositories directly. The gateway has no controllers: its routes are in its `application.yml`.
+
+### Creating a link
+
+```mermaid
+sequenceDiagram
+    participant C as UrlWriteController
+    participant S as UrlWriteService
+    participant N as CounterService
+    participant R as UrlWriteRepository
+    participant K as RedirectCache
+    C->>S: create
+    S->>S: check the URL (LongUrlValidator)
+    S->>N: next number (skipped for an alias)
+    S->>S: number to code (ShortCodes)
+    S->>R: insert
+    S->>K: put
+    S-->>C: ShortUrl
+```
+
+### Visiting a link
+
+```mermaid
+sequenceDiagram
+    participant C as RedirectController
+    participant K as RedirectCache
+    participant R as UrlReadRepository
+    participant A as ClickRecorder
+    C->>K: get
+    opt not cached, or Redis is down
+        K->>R: findByCode
+    end
+    C->>A: record the click in memory
+    C-->>C: answer 302
+    Note over A: every 5 seconds, saves the totals<br>through ClickStatsRepository
+```
+
+### API keys
+
+A controller method that has a `User` parameter requires a valid `X-API-Key` header.
+`CurrentUserResolver` looks up the user, or answers 401. The database stores only a hash of each key.
+
+### Database
+
+| Table | Entity | Contents |
+| --- | --- | --- |
+| `users` | `User` | Name and API key hash |
+| `urls` | `ShortUrl` | Code, long URL, owner, and expiration |
+| `click_stats` | `ClickStats` | Clicks per link, day and referrer |
+
+Flyway creates the tables from `common/src/main/resources/db/migration`; Hibernate never changes them. To
+change a table, add a new file such as `V2__add_something.sql` and update the entity. Do not edit a
+migration that has already run.
+
+Saving clicks is the one native SQL query. It inserts a row or adds to it in a single step, which JPA
+cannot do, and which keeps the totals right when several instances save at once.
+
+### Settings and tests
+
+Settings are in each service's `application.yml`. Those that both services share are in
+`common/src/main/resources/common.yml`.
+
+Most tests start the real service with temporary PostgreSQL and Redis containers, so Docker must be
+running. `IntegrationTest` in each service has the shared setup.
+
 ## How it works
 
 **Unique codes.** An atomic Redis counter gives every URL its own number. Each `write-service` instance
@@ -127,6 +201,10 @@ The target is 1 billion URLs and 100 million daily users.
 - Generated codes need Redis. While it is down, each `write-service` instance uses up the numbers it has
   already reserved and then answers 503. Redirects, aliases and edits keep working.
 - If Redis fails at the moment a link is changed or deleted, the old target can stay cached for up to an hour.
+- If two changes to the same link overlap, the cache can keep the wrong one. For example, a deleted link can
+  keep redirecting for up to an hour.
+- If the hourly cleanup fails between deleting links and deleting their statistics, those statistics stay
+  in the database. They are never shown.
 - Codes look random but can be worked out from this source code. Do not rely on them to keep a URL secret.
 - Host names with underscores or non-ASCII letters are rejected. Use the `xn--` form for the latter.
 - Clicks include bots and link previews, except for `HEAD` requests.
