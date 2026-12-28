@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: read-service
+  config:
+    import: classpath:common.yml
+  datasource:
+    hikari:
+      data-source-properties:
+        # In seconds, like the gateway's timeout. Without it, queries on a dead connection could hang
+        # for minutes, for example after a database failover.
+        socketTimeout: 5
+
+server:
+  port: ${PORT:8094}
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8095}
+
+shortener:
+  cache:
+    health-check-interval: 1s
+  analytics:
+    flush-interval: 5s
+    max-buffered-keys: 200000

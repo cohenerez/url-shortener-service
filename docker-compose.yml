@@ -1,0 +1,82 @@
+# "docker compose up -d" starts only PostgreSQL and Redis.
+# "docker compose --profile app up --build" also starts the three applications.
+
+x-application: &application
+  profiles: [app]
+  mem_limit: 512m
+
+x-service-environment: &service-environment
+  DB_URL: jdbc:postgresql://postgres:5432/shortener
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+
+services:
+  api-gateway:
+    <<: *application
+    build: {context: ., args: {MODULE: api-gateway}}
+    environment:
+      WRITE_SERVICE_URL: http://write-service:8092
+      READ_SERVICE_URL: http://read-service:8094
+    # The only application reachable from outside.
+    ports: ["127.0.0.1:8090:8090"]
+    healthcheck:
+      test: wget -qO- http://localhost:8091/actuator/health/readiness
+      interval: 2s
+      retries: 30
+    depends_on:
+      write-service: {condition: service_healthy}
+      read-service: {condition: service_healthy}
+
+  write-service:
+    <<: *application
+    build: {context: ., args: {MODULE: write-service}}
+    environment: *service-environment
+    healthcheck:
+      test: wget -qO- http://localhost:8093/actuator/health/readiness
+      interval: 2s
+      retries: 30
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  read-service:
+    <<: *application
+    build: {context: ., args: {MODULE: read-service}}
+    environment: *service-environment
+    healthcheck:
+      test: wget -qO- http://localhost:8095/actuator/health/readiness
+      interval: 2s
+      retries: 30
+    depends_on:
+      # It creates the database tables.
+      write-service: {condition: service_healthy}
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: shortener
+      POSTGRES_USER: shortener
+      POSTGRES_PASSWORD: shortener
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U shortener
+      interval: 2s
+      retries: 30
+
+  # Holds both the global counter and the cache.
+  redis:
+    image: redis:7-alpine
+    # appendonly: the counter survives a restart.
+    # volatile-lru: only cache entries (which have a TTL) are evicted, never the counter.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy volatile-lru
+    ports: ["127.0.0.1:16379:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: redis-cli ping
+      interval: 2s
+      retries: 30
+
+volumes:
+  postgres-data:
+  redis-data:

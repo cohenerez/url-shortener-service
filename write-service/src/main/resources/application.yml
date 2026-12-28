@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: write-service
+  config:
+    import: classpath:common.yml
+
+server:
+  port: ${PORT:8092}
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8093}
+
+shortener:
+  counter:
+    block-size: 1000
+  cleanup:
+    # Hourly. Expired links answer 410 for the retention period, then are deleted and answer 404.
+    cron: "0 0 * * * *"
+    retention: 30d
+    batch-size: 1000

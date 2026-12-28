@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: api-gateway
+  webflux:
+    problemdetails:
+      enabled: true
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 5s
+            pool:
+              # Must stay below the services' keep-alive timeout of 60 s. Otherwise the gateway
+              # could reuse a connection at the moment the service closes it.
+              max-idle-time: 10s
+          # The first match wins: changes go to write-service, everything else to read-service.
+          routes:
+            - id: write-service
+              uri: ${WRITE_SERVICE_URL:http://localhost:8092}
+              predicates:
+                - Method=POST,PUT,DELETE
+            - id: read-service
+              uri: ${READ_SERVICE_URL:http://localhost:8094}
+              predicates:
+                - Path=/**
+
+server:
+  port: ${PORT:8090}
+  shutdown: graceful
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8091}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

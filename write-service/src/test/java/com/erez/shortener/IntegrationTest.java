@@ -1,0 +1,130 @@
+package com.erez.shortener;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.erez.shortener.redirect.RedirectCache;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.lifecycle.Startables;
+
+/** Runs write-service against real PostgreSQL and Redis containers, shared by all test classes. */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        "management.server.port=0",
+        "shortener.base-url=https://sho.rt",
+        "shortener.counter.block-size=10",
+        // Lenient, so that a busy build machine does not cause false failures.
+        "shortener.redis-command-timeout=500ms",
+        // Tests run the cleanup themselves, in small batches.
+        "shortener.cleanup.cron=-",
+        "shortener.cleanup.batch-size=2"
+})
+public abstract class IntegrationTest {
+
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    @ServiceConnection(name = "redis")
+    protected static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    static {
+        Startables.deepStart(POSTGRES, REDIS).join();
+    }
+
+    protected static final String TARGET = "https://example.com/some/long/path?q=1";
+
+    @LocalServerPort private int port;
+    @Autowired private ObjectMapper json;
+    @Autowired protected RedirectCache cache;
+    @Autowired protected StringRedisTemplate redis;
+    @Autowired protected JdbcTemplate jdbc;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+    protected String apiKey;
+
+    @BeforeEach
+    void startClean() throws Exception {
+        jdbc.execute("TRUNCATE users, urls, click_stats");
+        Set<String> cached = redis.keys("shortener:url:*");
+        if (!cached.isEmpty()) {
+            redis.delete(cached);
+        }
+        cache.checkRedis();
+        apiKey = register();
+    }
+
+    protected String register() throws Exception {
+        return body(api("POST", "/api/v1/users", null, Map.of("name", "Test"))).get("apiKey").asText();
+    }
+
+    protected JsonNode create(Map<String, ?> request, int expectedStatus) throws Exception {
+        HttpResponse<String> response = api("POST", "/api/v1/urls", apiKey, request);
+        assertThat(response.statusCode()).as("%s -> %s", request, response.body()).isEqualTo(expectedStatus);
+        return body(response);
+    }
+
+    protected String createGenerated() throws Exception {
+        return create(Map.of("longUrl", TARGET), 201).get("code").asText();
+    }
+
+    protected void createAlias(String alias) throws Exception {
+        create(Map.of("longUrl", TARGET, "customAlias", alias), 201);
+    }
+
+    /** Adds one click to every URL, as read-service does. */
+    protected void addClicks() {
+        jdbc.update("INSERT INTO click_stats SELECT id, current_date, 'direct', 1 FROM urls");
+    }
+
+    /** The codes of all URLs that have statistics, plus null for statistics without a URL. */
+    protected List<String> codesWithClicks() {
+        return jdbc.queryForList(
+                "SELECT code FROM click_stats LEFT JOIN urls ON id = url_id ORDER BY code", String.class);
+    }
+
+    protected HttpResponse<String> api(String method, String path, String key, Map<String, ?> body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .method(method, body == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        if (key != null) {
+            request.header("X-API-Key", key);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    protected JsonNode body(HttpResponse<String> response) throws Exception {
+        return json.readTree(response.body());
+    }
+
+    protected static <T> List<T> inParallel(int times, Callable<T> task) throws Exception {
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<T> results = new ArrayList<>();
+            for (var future : executor.invokeAll(IntStream.range(0, times).mapToObj(i -> task).toList())) {
+                results.add(future.get());
+            }
+            return results;
+        }
+    }
+}

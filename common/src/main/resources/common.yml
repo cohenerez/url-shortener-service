@@ -1,0 +1,47 @@
+# Settings shared by write-service and read-service. Both import this file.
+spring:
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/shortener}
+    username: ${DB_USER:shortener}
+    password: ${DB_PASSWORD:shortener}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      connection-timeout: 2000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:16379}
+      # For the connection handshake. Commands use the shorter shortener.redis-command-timeout.
+      timeout: 1s
+      connect-timeout: 500ms
+
+server:
+  shutdown: graceful
+
+# Metrics and health live on their own port so they are never publicly routable.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+shortener:
+  # The public address of the gateway.
+  base-url: ${BASE_URL:http://localhost:8090}
+  # Kept short: if Redis stalls, a redirect waits this long and then uses the database,
+  # and the total must stay under 100 ms.
+  redis-command-timeout: 50ms
+  cache:
+    ttl: 1h
+    negative-ttl: 30s
