@@ -1,10 +1,12 @@
 package com.erez.shortener.service;
 
+import org.springframework.stereotype.Service;
+
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-
+@Service
 public final class ShortCodes {
 
     static final char GENERATED_PREFIX = '0';

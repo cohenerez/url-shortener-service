@@ -16,7 +16,6 @@ public class RedisConfig {
     @Bean
     LettuceClientOptionsBuilderCustomizer redisFailsFast(ShortenerProperties properties) {
         return options -> options
-                // While disconnected, fail commands at once instead of queueing them until the timeout.
                 .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
                 .timeoutOptions(TimeoutOptions.enabled(properties.redisCommandTimeout()));
     }

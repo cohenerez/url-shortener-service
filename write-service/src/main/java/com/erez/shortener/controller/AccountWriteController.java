@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class AccountWriteController {
 
-    /** currentPassword is needed only when the email changes. */
     public record UpdateRequest(
             @NotBlank
             @Size(max = 100)

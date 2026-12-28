@@ -10,7 +10,6 @@ import java.time.Instant;
 @Table(name = "sessions")
 public class LoginSession {
 
-    /** Only the hash is stored, so a leaked database does not contain usable sessions. */
     @Id
     @Column(length = 64)
     private String tokenHash;

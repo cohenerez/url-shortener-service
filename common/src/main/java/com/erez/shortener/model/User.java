@@ -18,11 +18,9 @@ public class User {
     @Column(nullable = false, length = 100)
     private String name;
 
-    /** Null for people who signed up on the site. */
     @Column(unique = true, length = 64)
     private String apiKeyHash;
 
-    /** Null for API users, like the password. */
     @Column(unique = true, length = 254)
     private String email;
 

@@ -14,10 +14,7 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.util.WebUtils;
 
-/**
- * Any controller method with a {@link User} parameter requires a login: an X-API-Key header, or the
- * session cookie that the site uses.
- */
+
 @Component
 public class CurrentUserResolver implements HandlerMethodArgumentResolver {
 

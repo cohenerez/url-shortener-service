@@ -9,10 +9,7 @@ import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 @Configuration
 public class JpaConfig {
 
-    /**
-     * Makes Spring, not Hibernate, classify database errors. Hibernate does not tell duplicate keys
-     * from other violations on PostgreSQL, or recognize that the database is shutting down.
-     */
+
     @Bean
     static BeanPostProcessor preciseDatabaseErrors() {
         return new BeanPostProcessor() {

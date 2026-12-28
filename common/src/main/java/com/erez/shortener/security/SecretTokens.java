@@ -7,7 +7,6 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
 
-/** API keys and session tokens. Clients get the token; the database keeps only its hash. */
 public final class SecretTokens {
 
     private static final SecureRandom RANDOM = new SecureRandom();
