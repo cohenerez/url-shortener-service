@@ -1,7 +1,7 @@
 # URL shortener
 
 Turns long URLs into short links, redirects visitors, and reports clicks.
-Built with Java 21, Spring Boot 3, Redis and PostgreSQL.
+Built with Java 21, Spring Boot 3, Spring Data JPA, Redis and PostgreSQL.
 
 ```mermaid
 flowchart LR

@@ -5,7 +5,6 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-/** Creates, changes and deletes short URLs, and registers users. */
 @SpringBootApplication
 @ConfigurationPropertiesScan
 @EnableScheduling

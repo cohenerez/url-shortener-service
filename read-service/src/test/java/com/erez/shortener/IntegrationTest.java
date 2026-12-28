@@ -1,7 +1,7 @@
 package com.erez.shortener;
 
-import com.erez.shortener.redirect.RedirectCache;
-import com.erez.shortener.user.ApiKeys;
+import com.erez.shortener.cache.RedirectCache;
+import com.erez.shortener.security.ApiKeys;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;

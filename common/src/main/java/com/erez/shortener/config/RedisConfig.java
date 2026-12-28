@@ -10,7 +10,6 @@ import org.springframework.boot.autoconfigure.data.redis.LettuceClientOptionsBui
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Makes Redis problems show up quickly, so that callers can fall back in time. */
 @Configuration
 public class RedisConfig {
 
@@ -22,10 +21,7 @@ public class RedisConfig {
                 .timeoutOptions(TimeoutOptions.enabled(properties.redisCommandTimeout()));
     }
 
-    /**
-     * Lettuce notices timeouts only when its timer ticks. The default tick of 100 ms would stretch a
-     * 50 ms timeout to as much as 150 ms.
-     */
+
     @Bean(destroyMethod = "stop")
     HashedWheelTimer redisTimer() {
         return new HashedWheelTimer(new DefaultThreadFactory("redis-timer", true), 10, TimeUnit.MILLISECONDS);

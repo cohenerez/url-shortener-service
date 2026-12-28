@@ -7,7 +7,6 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-/** Settings that both services need. */
 @Validated
 @ConfigurationProperties("shortener")
 public record ShortenerProperties(

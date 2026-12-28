@@ -14,7 +14,6 @@ shortener:
   counter:
     block-size: 1000
   cleanup:
-    # Hourly. Expired links answer 410 for the retention period, then are deleted and answer 404.
     cron: "0 0 * * * *"
     retention: 30d
     batch-size: 1000

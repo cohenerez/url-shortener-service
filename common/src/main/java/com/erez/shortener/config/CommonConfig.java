@@ -1,6 +1,6 @@
 package com.erez.shortener.config;
 
-import com.erez.shortener.user.CurrentUserResolver;
+import com.erez.shortener.security.CurrentUserResolver;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.context.annotation.Bean;

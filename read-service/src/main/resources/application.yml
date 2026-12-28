@@ -6,8 +6,7 @@ spring:
   datasource:
     hikari:
       data-source-properties:
-        # In seconds, like the gateway's timeout. Without it, queries on a dead connection could hang
-        # for minutes, for example after a database failover.
+
         socketTimeout: 5
 
 server:

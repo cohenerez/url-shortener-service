@@ -2,7 +2,7 @@ package com.erez.shortener;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.erez.shortener.redirect.RedirectCache;
+import com.erez.shortener.cache.RedirectCache;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
