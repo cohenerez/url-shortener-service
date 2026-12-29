@@ -54,12 +54,19 @@ export function LinksPage() {
               </a>
               <p className="muted clip" title={link.longUrl}>{link.longUrl}</p>
               <p className="muted small">Created {formatDate(link.createdAt)}<Expiry at={link.expiresAt} /></p>
+              {link.suspended && (
+                <p className="suspended small">Suspended: visitors cannot open this link, because it may be harmful.</p>
+              )}
             </div>
             <div className="row">
               <CopyButton text={link.shortUrl} />
               <RouterLink className="button" to={`/links/${link.code}`}>Statistics</RouterLink>
-              <button onClick={() => setEditing(link)}>Edit</button>
-              <button className="danger" onClick={() => setDeleting(link)}>Delete</button>
+              {!link.suspended && (
+                <>
+                  <button onClick={() => setEditing(link)}>Edit</button>
+                  <button className="danger" onClick={() => setDeleting(link)}>Delete</button>
+                </>
+              )}
             </div>
           </li>
         ))}

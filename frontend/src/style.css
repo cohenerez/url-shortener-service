@@ -40,6 +40,8 @@ header nav a { white-space: nowrap; }
 .who { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logo { display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.125rem; color: var(--ink); text-decoration: none; }
 
+footer { text-align: center; font-size: .875rem; padding: 0 1.25rem 2rem; }
+
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; }
 .card h1 { margin-bottom: 1.25rem; }
 .auth .card > p { margin: 1.25rem 0 0; }
@@ -48,8 +50,12 @@ form > * { margin: 0; }
 .field { display: grid; gap: .25rem; width: 100%; min-width: 0; align-content: start; }
 .field span { font-weight: 600; font-size: .9375rem; }
 .field small { color: var(--muted); overflow-wrap: anywhere; }
-input { font: inherit; color: inherit; width: 100%; min-width: 0; padding: .625rem .75rem; border: 1px solid #8d97ad; border-radius: 8px; background: #fff; }
+input, select, textarea { font: inherit; color: inherit; width: 100%; min-width: 0; padding: .625rem .75rem; border: 1px solid #8d97ad; border-radius: 8px; background: #fff; }
 input::placeholder { color: #6d768c; }
+textarea { resize: vertical; }
+.inline { display: flex; flex-wrap: wrap; align-items: end; gap: .625rem; }
+.inline .field { flex: 1 1 14rem; width: auto; }
+.inline button { padding-block: .625rem; }
 
 button, .button {
   font: inherit; font-size: .9375rem; color: var(--ink); background: #fff; text-decoration: none; cursor: pointer;
@@ -78,6 +84,8 @@ button:disabled { opacity: .6; cursor: default; }
 .links p { margin: 0; }
 .short { font-weight: 600; overflow-wrap: anywhere; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrap { overflow-wrap: anywhere; }
+.suspended { color: var(--danger); }
 .muted { color: var(--muted); }
 .small { font-size: .875rem; }
 .center-text { text-align: center; }

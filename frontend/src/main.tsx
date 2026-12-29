@@ -4,9 +4,11 @@ import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocat
 import { api } from './api';
 import { ErrorMessage, useSubmit } from './components';
 import { AccountPage } from './pages/AccountPage';
+import { AdminPage } from './pages/AdminPage';
 import { LoginPage, SignUpPage } from './pages/AuthPages';
 import { CreatePage } from './pages/CreatePage';
 import { LinksPage } from './pages/LinksPage';
+import { ReportPage } from './pages/ReportPage';
 import { StatisticsPage } from './pages/StatisticsPage';
 import { SessionProvider, useSession } from './session';
 import './style.css';
@@ -28,12 +30,14 @@ function PrivatePages() {
           <NavLink to="/" end>Create</NavLink>
           <NavLink to="/links">My links</NavLink>
           <NavLink to="/account">Account</NavLink>
+          {account.admin && <NavLink to="/admin">Admin</NavLink>}
         </nav>
         <span className="muted who">{account.name}</span>
         <button disabled={busy} onClick={() => logOut()}>Log out</button>
       </header>
       <ErrorMessage>{error}</ErrorMessage>
       <Outlet />
+      <footer><Link to="/report">Report a suspicious link</Link></footer>
     </>
   );
 }
@@ -58,7 +62,9 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/links" element={<LinksPage />} />
             <Route path="/links/:code" element={<StatisticsPage />} />
             <Route path="/account" element={<AccountPage />} />
+            <Route path="/admin" element={<AdminPage />} />
           </Route>
+          <Route path="/report" element={<ReportPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </SessionProvider>

@@ -4,7 +4,7 @@ import { api } from '../api';
 import { ErrorMessage, Field, useSubmit } from '../components';
 import { useSession } from '../session';
 
-function AuthCard({ title, children }: { title: string; children: ReactNode }) {
+export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="auth">
       <p className="logo"><img src="/app/icon.svg" alt="" width="28" height="28" />Shortener</p>
@@ -32,6 +32,7 @@ export function LoginPage() {
         <button className="primary wide" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
       </form>
       <p className="muted">New here? <Link to="/signup">Create an account</Link></p>
+      <p className="muted">Got a suspicious link? <Link to="/report">Report it</Link></p>
     </AuthCard>
   );
 }

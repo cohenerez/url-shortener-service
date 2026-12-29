@@ -8,6 +8,23 @@ export function withoutScheme(url: string) {
   return url.replace(/^https?:\/\//, '');
 }
 
+/** Takes a whole short link or only its ending. */
+export function codeOf(link: string) {
+  const text = link.trim();
+  if (!text.includes('/')) return text;
+  const address = withScheme(text);
+  if (!URL.canParse(address) || new URL(address).hostname !== window.location.hostname) {
+    throw new Error('This is not one of our links.');
+  }
+  return new URL(address).pathname.split('/')[1];
+}
+
+/** Takes the name of a website or any address on it. */
+export function hostOf(website: string) {
+  const address = withScheme(website);
+  return URL.canParse(address) ? new URL(address).hostname : website.trim();
+}
+
 export function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
