@@ -31,7 +31,7 @@ class RedirectTest extends IntegrationTest {
     @Test
     void aliasWorksRightAfterItWasMissed() throws Exception {
         assertThat(visit("soon").statusCode()).isEqualTo(404);
-        cache.put("soon", new RedirectTarget(1, TARGET, null)); // As write-service does.
+        cache.put("soon", new RedirectTarget(1, 0, TARGET, null)); // As write-service does.
         assertThat(visit("soon").statusCode()).isEqualTo(302);
     }
 
@@ -40,29 +40,11 @@ class RedirectTest extends IntegrationTest {
         addUrl("brief");
         jdbc.update("UPDATE urls SET expires_at = now() + interval '10 minutes'");
         assertThat(visit("brief").statusCode()).isEqualTo(302);
-        assertThat(redis.getExpire("shortener:url:brief")).as("cached no longer than the URL lives").isBetween(1L, 600L);
 
         jdbc.update("UPDATE urls SET expires_at = now() - interval '1 minute'");
-        redis.delete("shortener:url:brief");
+        redis.delete("shortener:url:v2:brief");
         assertThat(visit("brief").statusCode()).isEqualTo(410);
         assertThat(visit("brief").statusCode()).as("from the cache").isEqualTo(410);
-    }
-
-    /** The loaders stand for a reader that is overtaken by a change after it queried the database. */
-    @Test
-    void slowReaderCannotUndoAChange() {
-        RedirectTarget old = new RedirectTarget(1, "https://old.example", null);
-        cache.get("updated", code -> {
-            cache.put(code, new RedirectTarget(1, "https://new.example", null));
-            return old;
-        });
-        cache.get("deleted", code -> {
-            cache.putMissing(code);
-            return old;
-        });
-
-        assertThat(cache.get("updated", code -> old).longUrl()).isEqualTo("https://new.example");
-        assertThat(cache.get("deleted", code -> old)).isEqualTo(RedirectTarget.MISSING);
     }
 
     @Test

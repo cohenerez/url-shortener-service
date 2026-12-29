@@ -7,13 +7,13 @@ import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 
 /** Stands in for a service: says who it is and what it received. Answers "/moved" with a redirect. */
-class StubService {
+public class StubService {
 
     private final String name;
     private int port = 0;
     private HttpServer server;
 
-    StubService(String name) {
+    public StubService(String name) {
         this.name = name;
         start();
     }
@@ -34,7 +34,7 @@ class StubService {
         server.stop(0);
     }
 
-    String url() {
+    public String url() {
         return "http://127.0.0.1:" + port;
     }
 

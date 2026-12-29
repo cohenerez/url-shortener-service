@@ -3,6 +3,7 @@ package com.erez.shortener;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.erez.shortener.cache.RedirectCache;
+import com.erez.shortener.model.RedirectTarget;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -89,6 +90,12 @@ public abstract class IntegrationTest {
 
     protected void createAlias(String alias) throws Exception {
         create(Map.of("longUrl", TARGET, "customAlias", alias), 201);
+    }
+
+    protected RedirectTarget cached(String code) {
+        return cache.get(code, missing -> {
+            throw new AssertionError(missing + " is not cached");
+        });
     }
 
     /** Adds one click to every URL, as read-service does. */

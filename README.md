@@ -80,6 +80,7 @@ curl -X POST localhost:8090/api/v1/urls -H "X-API-Key: $KEY" -H 'Content-Type: a
 
 Aliases have 3 to 32 letters, digits, `-` or `_`, and cannot start with `0`.
 Errors use the standard `application/problem+json` format. If a service is down, the gateway answers 503.
+Too many requests: 429, with the seconds to wait in the `Retry-After` header.
 
 ## The code
 
@@ -155,11 +156,11 @@ from other sites. The site and the API share one address, so no CORS settings ar
 | --- | --- | --- |
 | `users` | `User` | Name, and either an API key hash or an email and password hash |
 | `sessions` | `LoginSession` | Who is logged in on the site, and until when |
-| `urls` | `ShortUrl` | Code, long URL, owner, and expiration |
+| `urls` | `ShortUrl` | Code, long URL, owner, expiration, and version |
 | `click_stats` | `ClickStats` | Clicks per link, day and referrer |
 
 Flyway creates the tables from `common/src/main/resources/db/migration`; Hibernate never changes them. To
-change a table, add a new file such as `V3__add_something.sql` and update the entity. Do not edit a
+change a table, add a new file such as `V4__add_something.sql` and update the entity. Do not edit a
 migration that has already run.
 
 Saving clicks is the one native SQL query. It inserts a row or adds to it in a single step, which JPA
@@ -187,9 +188,26 @@ Redis is down, redirects keep working from PostgreSQL. The answer is a 302 that 
 so every visit is counted. `write-service` updates the cache whenever a link changes, so edits and
 deletes apply at once.
 
+**Simultaneous changes.** Two changes to the same link can reach Redis in the wrong order. To keep the
+older one from winning, every link has a version number that grows with each change. Cached entries
+include it, and a small Redis script refuses to replace an entry with an older one. Deleting a link leaves
+a marker in the cache for an hour, so that a late change cannot bring the link back.
+
 **Clicks.** Each `read-service` instance counts in memory and saves the totals every 5 seconds, so
 visitors never wait for analytics. If an instance crashes, up to 5 seconds of its clicks are lost. Only
 the referrer's host name is stored, and nothing about the visitor.
+
+**Rate limits.** The gateway counts the requests of each client address in Redis, so all gateway instances
+share the counts. An allowance refills steadily, and unused requests are kept for up to a minute.
+
+| Requests | Per minute | Setting |
+| --- | --- | --- |
+| Login, sign-up, registering, and changing the account | 10 | `LOGINS_PER_MINUTE` |
+| Other changes | 120 | `WRITES_PER_MINUTE` |
+| Reads and redirects | 1,200 | `READS_PER_MINUTE` |
+
+The files of the site are not limited. If Redis is down or takes longer than 50 ms, requests are let
+through, so that links keep working.
 
 **Expiration.** Expired links answer 410 for 30 days. An hourly job then deletes them along with their
 statistics, and the alias can be used again.
@@ -208,9 +226,14 @@ statistics, and the alias can be used again.
 - **Health checks** should use `/actuator/health/readiness` on ports 8091 (gateway), 8093 (write) and 8095
   (read). The plain `/actuator/health` reports DOWN when Redis is down, although the services still
   work. Metrics are at `/actuator/prometheus` on the same ports.
-- **Make only port 8090 public**, and add rate limiting there. There is none yet, so anyone can
-  register, and nothing slows down password guessing.
+- **Make only port 8090 public.** The gateway limits requests there. Refused requests are counted in the
+  `shortener_requests_limited_total` metric.
+- **`TRUSTED_PROXIES`** must be the number of proxies or load balancers in front of the gateway. If it is too
+  low, all visitors share one allowance. If it is too high, clients can avoid the limits by forging the
+  `X-Forwarded-For` header.
 - **When updating**, deploy `write-service` first, because it applies database changes.
+- **After restoring PostgreSQL from a backup**, delete the `shortener:url:*` keys from Redis. They can be newer
+  than the backup, and changes to those links would then be ignored for up to an hour.
 
 ### Scale
 
@@ -230,12 +253,14 @@ The target is 1 billion URLs and 100 million daily users.
 
 - Generated codes need Redis. While it is down, each `write-service` instance uses up the numbers it has
   already reserved and then answers 503. Redirects, aliases and edits keep working.
-- If Redis fails at the moment a link is changed or deleted, the old target can stay cached for up to an hour.
-- If two changes to the same link overlap, the cache can keep the wrong one. For example, a deleted link can
-  keep redirecting for up to an hour.
+- If Redis or `write-service` fails at the moment a link is created, changed or deleted, visitors can get the
+  old answer for up to an hour.
 - If the hourly cleanup fails between deleting links and deleting their statistics, those statistics stay
   in the database. They are never shown.
 - Codes look random but can be worked out from this source code. Do not rely on them to keep a URL secret.
 - Host names with underscores or non-ASCII letters are rejected. Use the `xn--` form for the latter.
+- While Redis is down, there are no rate limits, so password guessing is not slowed down either.
+- Rate limits are per address. They do not stop someone who guesses passwords from many addresses, and people
+  behind one shared address share an allowance.
 - Emails are not verified, and a forgotten password cannot be reset: the system does not send email.
 - Clicks include bots and link previews, except for `HEAD` requests.

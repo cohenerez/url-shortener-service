@@ -53,12 +53,12 @@ public class UrlWriteService {
     }
 
     public void delete(long userId, String code) {
-        long urlId = urls.deleteOwned(code, userId).orElseThrow(ApiException::notFound);
-        cache.putMissing(code);
+        ShortUrl deleted = urls.deleteOwned(code, userId).orElseThrow(ApiException::notFound);
+        cache.putDeleted(code, RedirectTarget.of(deleted));
         try {
-            urls.deleteStatistics(List.of(urlId));
+            urls.deleteStatistics(List.of(deleted.getId()));
         } catch (DataAccessException | TransactionException e) {
-            log.warn("Could not delete the statistics of URL {}: {}", urlId, e.getMessage());
+            log.warn("Could not delete the statistics of URL {}: {}", deleted.getId(), e.getMessage());
         }
     }
 

@@ -4,6 +4,12 @@ spring:
   webflux:
     problemdetails:
       enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:16379}
+      timeout: 1s
+      connect-timeout: 500ms
   cloud:
     gateway:
       server:
@@ -16,23 +22,41 @@ spring:
               # could reuse a connection at the moment the service closes it.
               max-idle-time: 10s
           # The first match wins: the site, then changes to write-service, everything else to read-service.
+          # RateLimit is the number of requests per minute for each client address.
           routes:
             - id: frontend
               uri: ${FRONTEND_URL:http://localhost:8096}
               predicates:
                 - Path=/,/app/**
+            # Everything that checks a password or creates a user. Strict, to stop password guessing.
+            - id: login
+              uri: ${WRITE_SERVICE_URL:http://localhost:8092}
+              predicates:
+                - Method=POST,PUT
+                - Path=/api/v1/auth/login,/api/v1/auth/signup,/api/v1/users,/api/v1/account
+              filters:
+                - RateLimit=${LOGINS_PER_MINUTE:10}
             - id: write-service
               uri: ${WRITE_SERVICE_URL:http://localhost:8092}
               predicates:
                 - Method=POST,PUT,DELETE
+              filters:
+                - RateLimit=${WRITES_PER_MINUTE:120}
             - id: read-service
               uri: ${READ_SERVICE_URL:http://localhost:8094}
               predicates:
                 - Path=/**
+              filters:
+                - RateLimit=${READS_PER_MINUTE:1200}
 
 server:
   port: ${PORT:8090}
   shutdown: graceful
+
+gateway:
+  # How many proxies or load balancers in front of the gateway add to X-Forwarded-For. With 0, the header
+  # is ignored, because clients can put anything in it.
+  trusted-proxies: ${TRUSTED_PROXIES:0}
 
 management:
   server:

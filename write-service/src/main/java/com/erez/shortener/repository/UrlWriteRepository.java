@@ -36,12 +36,11 @@ public interface UrlWriteRepository extends JpaRepository<ShortUrl, Long> {
         return url;
     }
 
-    /** Returns the id of the deleted URL. */
     @Transactional
-    default Optional<Long> deleteOwned(String code, long userId) {
+    default Optional<ShortUrl> deleteOwned(String code, long userId) {
         Optional<ShortUrl> url = findByCodeAndUserId(code, userId);
         url.ifPresent(this::delete);
-        return url.map(ShortUrl::getId);
+        return url;
     }
 
     /** Returns the ids of the deleted URLs. */

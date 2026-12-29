@@ -2,12 +2,12 @@ package com.erez.shortener.model;
 
 import java.time.Instant;
 
-public record RedirectTarget(long urlId, String longUrl, Instant expiresAt) {
+public record RedirectTarget(long urlId, long version, String longUrl, Instant expiresAt) {
 
-    public static final RedirectTarget MISSING = new RedirectTarget(-1, "", null);
+    public static final RedirectTarget MISSING = new RedirectTarget(-1, -1, "", null);
 
     public static RedirectTarget of(ShortUrl url) {
-        return new RedirectTarget(url.getId(), url.getLongUrl(), url.getExpiresAt());
+        return new RedirectTarget(url.getId(), url.getVersion(), url.getLongUrl(), url.getExpiresAt());
     }
 
     public boolean isExpiredAt(Instant now) {

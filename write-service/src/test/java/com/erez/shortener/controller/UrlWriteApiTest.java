@@ -7,6 +7,7 @@ import com.erez.shortener.model.RedirectTarget;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class UrlWriteApiTest extends IntegrationTest {
@@ -67,7 +68,7 @@ class UrlWriteApiTest extends IntegrationTest {
 
     @Test
     void changesReachTheCacheAtOnce() throws Exception {
-        cache.putMissing("mine"); // As if someone had tried the link before it existed.
+        cache.get("mine", code -> RedirectTarget.MISSING); // As if someone had tried the link before it existed.
         createAlias("mine");
         assertThat(cached("mine").longUrl()).isEqualTo(TARGET);
 
@@ -78,6 +79,18 @@ class UrlWriteApiTest extends IntegrationTest {
         assertThat(api("DELETE", "/api/v1/urls/mine", apiKey, null).statusCode()).isEqualTo(204);
         assertThat(cached("mine")).isEqualTo(RedirectTarget.MISSING);
         assertThat(api("DELETE", "/api/v1/urls/mine", apiKey, null).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void simultaneousUpdatesAllSucceed() throws Exception {
+        createAlias("busy");
+        AtomicInteger number = new AtomicInteger();
+        List<Integer> statuses = inParallel(20, () -> api("PUT", "/api/v1/urls/busy", apiKey,
+                Map.of("longUrl", "https://example.org/" + number.incrementAndGet())).statusCode());
+
+        assertThat(statuses).containsOnly(200);
+        assertThat(cached("busy").longUrl())
+                .isEqualTo(jdbc.queryForObject("SELECT long_url FROM urls", String.class));
     }
 
     @Test
@@ -97,11 +110,5 @@ class UrlWriteApiTest extends IntegrationTest {
         } finally {
             REDIS.getDockerClient().unpauseContainerCmd(REDIS.getContainerId()).exec();
         }
-    }
-
-    private RedirectTarget cached(String code) {
-        return cache.get(code, missing -> {
-            throw new AssertionError(missing + " is not cached");
-        });
     }
 }

@@ -2,9 +2,9 @@ package com.erez.shortener.cache;
 
 import com.erez.shortener.config.ShortenerProperties;
 import com.erez.shortener.model.RedirectTarget;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -13,6 +13,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 
@@ -20,19 +21,36 @@ import org.springframework.stereotype.Component;
 public class RedirectCache {
 
     private static final Logger log = LoggerFactory.getLogger(RedirectCache.class);
-    private static final String PREFIX = "shortener:url:";
+    // Use a new number when the format of the entries changes.
+    private static final String PREFIX = "shortener:url:v2:";
     private static final String MISSING = "-";
     private static final long NO_EXPIRY = -1;
 
+    /**
+     * Changes can reach Redis in the wrong order, so an entry is stored only if no newer one is cached.
+     * A higher id is newer (the alias was deleted and created again), and then a higher version.
+     */
+    private static final RedisScript<Long> STORE = RedisScript.of("""
+            local function age(entry)
+                local id, version = string.match(entry, '^(%d+)|(%d+)|')
+                return tonumber(id or -1), tonumber(version or -1)
+            end
+            local cachedId, cachedVersion = age(redis.call('GET', KEYS[1]) or '')
+            local id, version = age(ARGV[1])
+            if cachedId > id or (cachedId == id and cachedVersion > version) then
+                return 0
+            end
+            redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final ShortenerProperties.Cache settings;
-    private final Clock clock;
     private volatile Boolean redisAvailable;
 
-    public RedirectCache(StringRedisTemplate redis, ShortenerProperties properties, Clock clock) {
+    public RedirectCache(StringRedisTemplate redis, ShortenerProperties properties) {
         this.redis = redis;
         this.settings = properties.cache();
-        this.clock = clock;
     }
 
 
@@ -74,16 +92,17 @@ public class RedirectCache {
     }
 
     public void put(String code, RedirectTarget target) {
-        overwrite(code, encode(target), ttlFor(target.expiresAt()));
+        storeChange(code, encode(target));
     }
 
-    public void putMissing(String code) {
-        overwrite(code, MISSING, settings.negativeTtl());
+    /** Leaves a marker, so that an older change that arrives late cannot bring the link back. */
+    public void putDeleted(String code, RedirectTarget deleted) {
+        storeChange(code, deleted.urlId() + "|" + (deleted.version() + 1) + "|" + MISSING);
     }
 
-    private void overwrite(String code, String value, Duration ttl) {
+    private void storeChange(String code, String entry) {
         try {
-            redis.opsForValue().set(PREFIX + code, value, ttl);
+            store(code, entry, settings.ttl());
         } catch (DataAccessException e) {
             log.warn("Cache not updated, {} may be stale for up to {}: {}", code, settings.ttl(), e.getMessage());
         }
@@ -92,40 +111,33 @@ public class RedirectCache {
     private void fill(String code, RedirectTarget target) {
         try {
             if (target == RedirectTarget.MISSING) {
-                redis.opsForValue().setIfAbsent(PREFIX + code, MISSING, settings.negativeTtl());
+                store(code, MISSING, settings.negativeTtl());
             } else {
-                redis.opsForValue().setIfAbsent(PREFIX + code, encode(target), ttlFor(target.expiresAt()));
+                store(code, encode(target), settings.ttl());
             }
         } catch (DataAccessException e) {
             log.debug("Cache not filled for {}", code, e);
         }
     }
 
-    /** Never outlives the URL. Already expired URLs are cached briefly, to answer 410 cheaply. */
-    private Duration ttlFor(Instant expiresAt) {
-        if (expiresAt == null) {
-            return settings.ttl();
-        }
-        Duration left = Duration.between(clock.instant(), expiresAt);
-        if (left.toMillis() <= 0) {
-            return settings.negativeTtl();
-        }
-        return left.compareTo(settings.ttl()) < 0 ? left : settings.ttl();
+    // The TTL does not depend on the link's expiration: an entry keeps older ones out only while it is cached.
+    private void store(String code, String entry, Duration ttl) {
+        redis.execute(STORE, List.of(PREFIX + code), entry, Long.toString(ttl.toMillis()));
     }
 
-    // Format: id|expiresAtMillis|longUrl
+    // Formats: id|version|expiresAtMillis|longUrl, or id|version|- for a deleted link, or - for an unknown code
     private static String encode(RedirectTarget target) {
         long expiresAt = target.expiresAt() == null ? NO_EXPIRY : target.expiresAt().toEpochMilli();
-        return target.urlId() + "|" + expiresAt + "|" + target.longUrl();
+        return target.urlId() + "|" + target.version() + "|" + expiresAt + "|" + target.longUrl();
     }
 
-    private static RedirectTarget decode(String value) {
-        if (value.equals(MISSING)) {
+    private static RedirectTarget decode(String entry) {
+        String[] parts = entry.split("\\|", 4);
+        if (parts.length < 4) {
             return RedirectTarget.MISSING;
         }
-        String[] parts = value.split("\\|", 3);
-        long expiresAt = Long.parseLong(parts[1]);
-        return new RedirectTarget(
-                Long.parseLong(parts[0]), parts[2], expiresAt == NO_EXPIRY ? null : Instant.ofEpochMilli(expiresAt));
+        long expiresAt = Long.parseLong(parts[2]);
+        return new RedirectTarget(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[3],
+                expiresAt == NO_EXPIRY ? null : Instant.ofEpochMilli(expiresAt));
     }
 }

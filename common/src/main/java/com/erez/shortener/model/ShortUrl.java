@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import org.hibernate.annotations.Generated;
 
@@ -34,6 +35,9 @@ public class ShortUrl {
     private Instant createdAt;
 
     private Instant expiresAt;
+
+    @Version
+    private long version;
 
     protected ShortUrl() {} // For JPA.
 
@@ -68,5 +72,9 @@ public class ShortUrl {
 
     public Instant getExpiresAt() {
         return expiresAt;
+    }
+
+    public long getVersion() {
+        return version;
     }
 }

@@ -1,8 +1,10 @@
 package com.erez.shortener.gateway;
 
+import java.net.URI;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -12,7 +14,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
+/** There is no Redis here, which also shows that the gateway works without it. */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        "management.server.port=0", "spring.data.redis.port=1"
+})
 class RoutingTest {
 
     private static final StubService WRITE = new StubService("write-service");
@@ -45,6 +50,13 @@ class RoutingTest {
     @CsvSource({"/, frontend", "/app, frontend", "/app/links/my-link, frontend", "/apple, read-service"})
     void servesTheSiteUnderApp(String path, String service) {
         client.get().uri(path).exchange().expectHeader().valueEquals("X-Service", service);
+    }
+
+    /** The services would accept these, so they would get around the rate limit for logins. */
+    @ParameterizedTest
+    @ValueSource(strings = {"//api/v1/auth/login", "/api//v1/auth/login", "/;/api/v1/auth/login", "/api/v1/auth/login//"})
+    void refusesEmptyPathSegments(String path) {
+        client.post().uri(uri -> URI.create(uri.build() + path)).exchange().expectStatus().isBadRequest();
     }
 
     @Test

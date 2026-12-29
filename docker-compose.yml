@@ -18,6 +18,8 @@ services:
       WRITE_SERVICE_URL: http://write-service:8092
       READ_SERVICE_URL: http://read-service:8094
       FRONTEND_URL: http://frontend:8096
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     # The only application reachable from outside.
     ports: ["127.0.0.1:8090:8090"]
     healthcheck:
@@ -28,6 +30,7 @@ services:
       write-service: {condition: service_healthy}
       read-service: {condition: service_healthy}
       frontend: {condition: service_healthy}
+      redis: {condition: service_healthy}
 
   # The React site. The gateway serves it under /app.
   frontend:
@@ -76,11 +79,11 @@ services:
       interval: 2s
       retries: 30
 
-  # Holds both the global counter and the cache.
+  # Holds the global counter, the cache and the rate limits.
   redis:
     image: redis:7-alpine
     # appendonly: the counter survives a restart.
-    # volatile-lru: only cache entries (which have a TTL) are evicted, never the counter.
+    # volatile-lru: only entries with a TTL (cache, rate limits) are evicted, never the counter.
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy volatile-lru
     ports: ["127.0.0.1:16379:6379"]
     volumes: [redis-data:/data]
