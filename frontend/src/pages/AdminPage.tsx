@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { api, Link, messageOf, REASONS, ReportedLink } from '../api';
 import { Dialog, ErrorMessage, Field, useSubmit } from '../components';
@@ -21,15 +21,19 @@ export function AdminPage() {
   const [website, setWebsite] = useState('');
   const [blocking, setBlocking] = useState<string | null>(null);
 
+  // A slow, older answer must not replace a newer one.
+  const requestId = useRef(0);
   const load = useCallback(async () => {
+    const current = ++requestId.current;
     try {
       const [reported, suspended, blocked] = await Promise.all([
         api.reportedLinks(), api.suspendedLinks(), api.blockedDomains(),
       ]);
+      if (current !== requestId.current) return;
       setLists({ reported, suspended, blocked });
       setError('');
     } catch (e) {
-      setError(messageOf(e));
+      if (current === requestId.current) setError(messageOf(e));
     }
   }, []);
 
