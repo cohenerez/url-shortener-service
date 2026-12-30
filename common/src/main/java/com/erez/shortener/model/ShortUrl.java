@@ -36,6 +36,8 @@ public class ShortUrl {
 
     private Instant expiresAt;
 
+    private Instant suspendedAt;
+
     @Version
     private long version;
 
@@ -52,6 +54,16 @@ public class ShortUrl {
     public void change(String longUrl, Instant expiresAt) {
         this.longUrl = longUrl;
         this.expiresAt = expiresAt;
+    }
+
+    public void suspend(Instant now) {
+        if (suspendedAt == null) {
+            suspendedAt = now;
+        }
+    }
+
+    public void restore() {
+        suspendedAt = null;
     }
 
     public Long getId() {
@@ -72,6 +84,10 @@ public class ShortUrl {
 
     public Instant getExpiresAt() {
         return expiresAt;
+    }
+
+    public boolean isSuspended() {
+        return suspendedAt != null;
     }
 
     public long getVersion() {

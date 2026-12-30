@@ -15,6 +15,10 @@ public class LongUrlValidator {
 
     private static final Pattern NEEDS_ENCODING = Pattern.compile("[ \"<>\\\\^`{|}]");
 
+    /** Other ways to write an IP address, such as 192.0.2.01. They would get around the blocked websites. */
+    private static final Pattern DISGUISED_IP =
+            Pattern.compile("(?i)\\d+|0x[0-9a-f]*|(\\d+\\.){0,3}0\\d+(\\.\\d+){0,3}|\\[[0:]+:ffff:.*");
+
     private final String ownHost;
 
     public LongUrlValidator(ShortenerProperties properties) {
@@ -32,7 +36,7 @@ public class LongUrlValidator {
         if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
             throw ApiException.badRequest("longUrl must start with http:// or https://");
         }
-        if (uri.getHost() == null) {
+        if (uri.getHost() == null || DISGUISED_IP.matcher(uri.getHost()).matches()) {
             throw ApiException.badRequest("longUrl must contain a valid host");
         }
         if (uri.getHost().equalsIgnoreCase(ownHost)) {

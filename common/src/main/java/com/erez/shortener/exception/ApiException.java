@@ -37,8 +37,25 @@ public class ApiException extends ResponseStatusException {
         return new ApiException(HttpStatus.GONE, "Short URL has expired");
     }
 
+    public static ApiException suspended() {
+        return new ApiException(HttpStatus.FORBIDDEN, "This link was suspended because it may be harmful");
+    }
+
+    public static ApiException blockedWebsite() {
+        return new ApiException(HttpStatus.FORBIDDEN, "This link leads to a blocked website");
+    }
+
+    public static ApiException adminsOnly() {
+        return new ApiException(HttpStatus.FORBIDDEN, "Only administrators can do this");
+    }
+
     public static ApiException aliasTaken(String alias) {
         return new ApiException(HttpStatus.CONFLICT, "Alias '" + alias + "' is already in use");
+    }
+
+    public static ApiException cacheUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Saved, but some visitors may not see the change yet. Please try again in a moment");
     }
 
     public static ApiException codeGenerationUnavailable() {

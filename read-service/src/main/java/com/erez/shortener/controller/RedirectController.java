@@ -5,6 +5,7 @@ import com.erez.shortener.exception.ApiException;
 import com.erez.shortener.model.RedirectTarget;
 import com.erez.shortener.repository.UrlReadRepository;
 import com.erez.shortener.service.ClickRecorder;
+import com.erez.shortener.service.DomainBlacklist;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import org.springframework.http.CacheControl;
@@ -21,12 +22,15 @@ public class RedirectController {
 
     private final RedirectCache cache;
     private final UrlReadRepository urls;
+    private final DomainBlacklist blacklist;
     private final ClickRecorder clicks;
     private final Clock clock;
 
-    public RedirectController(RedirectCache cache, UrlReadRepository urls, ClickRecorder clicks, Clock clock) {
+    public RedirectController(RedirectCache cache, UrlReadRepository urls, DomainBlacklist blacklist,
+                              ClickRecorder clicks, Clock clock) {
         this.cache = cache;
         this.urls = urls;
+        this.blacklist = blacklist;
         this.clicks = clicks;
         this.clock = clock;
     }
@@ -39,8 +43,14 @@ public class RedirectController {
         if (target == RedirectTarget.MISSING) {
             throw ApiException.notFound();
         }
+        if (target.suspended()) {
+            throw ApiException.suspended();
+        }
         if (target.isExpiredAt(clock.instant())) {
             throw ApiException.gone();
+        }
+        if (blacklist.blocks(target.longUrl())) {
+            throw ApiException.blockedWebsite();
         }
         if ("GET".equals(request.getMethod())) {
             clicks.record(target.urlId(), referrer);

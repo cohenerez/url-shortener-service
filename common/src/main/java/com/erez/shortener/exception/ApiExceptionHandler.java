@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -31,6 +33,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         log.error("Database unavailable: {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(
                 HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable, please retry");
+    }
+
+    @ExceptionHandler(AuthenticationCredentialsNotFoundException.class)
+    ProblemDetail notLoggedIn() {
+        return ApiException.unauthorized().getBody();
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ProblemDetail notAnAdministrator() {
+        return ApiException.adminsOnly().getBody();
     }
 
     @Override

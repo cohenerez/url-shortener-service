@@ -45,7 +45,10 @@ services:
   write-service:
     <<: *application
     build: {context: ., args: {MODULE: write-service}}
-    environment: *service-environment
+    environment:
+      <<: *service-environment
+      # Optional, see "Harmful links" in the README.
+      SAFE_BROWSING_API_KEY: ${SAFE_BROWSING_API_KEY:-}
     healthcheck:
       test: wget -qO- http://localhost:8093/actuator/health/readiness
       interval: 2s

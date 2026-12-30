@@ -27,6 +27,9 @@ public class User {
     @Column(length = 100)
     private String passwordHash;
 
+    @Column(insertable = false, updatable = false)
+    private boolean admin;
+
     protected User() {} // For JPA.
 
     public User(String name, String apiKeyHash) {
@@ -59,5 +62,9 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public boolean isAdmin() {
+        return admin;
     }
 }

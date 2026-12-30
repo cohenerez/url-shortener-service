@@ -2,6 +2,7 @@ package com.erez.shortener;
 
 import com.erez.shortener.cache.RedirectCache;
 import com.erez.shortener.security.SecretTokens;
+import com.erez.shortener.service.DomainBlacklist;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -29,7 +30,8 @@ import org.testcontainers.lifecycle.Startables;
         "shortener.redis-command-timeout=500ms",
         "spring.datasource.hikari.data-source-properties.socketTimeout=1",
         // Tests save the clicks themselves.
-        "shortener.analytics.flush-interval=1h"
+        "shortener.analytics.flush-interval=1h",
+        "shortener.blacklist-refresh-interval=1h"
 })
 public abstract class IntegrationTest {
 
@@ -49,6 +51,7 @@ public abstract class IntegrationTest {
     @LocalServerPort private int port;
     @Autowired private ObjectMapper json;
     @Autowired protected RedirectCache cache;
+    @Autowired protected DomainBlacklist blacklist;
     @Autowired protected StringRedisTemplate redis;
     @Autowired protected JdbcTemplate jdbc;
 
@@ -57,7 +60,8 @@ public abstract class IntegrationTest {
 
     @BeforeEach
     void startClean() {
-        jdbc.execute("TRUNCATE users, sessions, urls, click_stats");
+        jdbc.execute("TRUNCATE users, sessions, urls, click_stats, abuse_reports, blocked_domains");
+        blacklist.refresh();
         Set<String> cached = redis.keys("shortener:url:*");
         if (!cached.isEmpty()) {
             redis.delete(cached);

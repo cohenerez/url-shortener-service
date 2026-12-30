@@ -24,6 +24,7 @@ public class RedirectCache {
     // Use a new number when the format of the entries changes.
     private static final String PREFIX = "shortener:url:v2:";
     private static final String MISSING = "-";
+    private static final String SUSPENDED = "!";
     private static final long NO_EXPIRY = -1;
 
     /**
@@ -91,8 +92,9 @@ public class RedirectCache {
         return loaded;
     }
 
-    public void put(String code, RedirectTarget target) {
-        storeChange(code, encode(target));
+    /** Returns false if Redis did not accept the change, so that visitors may still get the old target. */
+    public boolean put(String code, RedirectTarget target) {
+        return storeChange(code, encode(target));
     }
 
     /** Leaves a marker, so that an older change that arrives late cannot bring the link back. */
@@ -100,11 +102,13 @@ public class RedirectCache {
         storeChange(code, deleted.urlId() + "|" + (deleted.version() + 1) + "|" + MISSING);
     }
 
-    private void storeChange(String code, String entry) {
+    private boolean storeChange(String code, String entry) {
         try {
             store(code, entry, settings.ttl());
+            return true;
         } catch (DataAccessException e) {
             log.warn("Cache not updated, {} may be stale for up to {}: {}", code, settings.ttl(), e.getMessage());
+            return false;
         }
     }
 
@@ -125,19 +129,26 @@ public class RedirectCache {
         redis.execute(STORE, List.of(PREFIX + code), entry, Long.toString(ttl.toMillis()));
     }
 
-    // Formats: id|version|expiresAtMillis|longUrl, or id|version|- for a deleted link, or - for an unknown code
+    // Formats: id|version|expiresAtMillis|longUrl, id|version|- if deleted, id|version|! if suspended,
+    // or - for an unknown code
     private static String encode(RedirectTarget target) {
+        if (target.suspended()) {
+            return target.urlId() + "|" + target.version() + "|" + SUSPENDED;
+        }
         long expiresAt = target.expiresAt() == null ? NO_EXPIRY : target.expiresAt().toEpochMilli();
         return target.urlId() + "|" + target.version() + "|" + expiresAt + "|" + target.longUrl();
     }
 
     private static RedirectTarget decode(String entry) {
         String[] parts = entry.split("\\|", 4);
+        if (parts.length == 3 && parts[2].equals(SUSPENDED)) {
+            return new RedirectTarget(Long.parseLong(parts[0]), Long.parseLong(parts[1]), "", null, true);
+        }
         if (parts.length < 4) {
             return RedirectTarget.MISSING;
         }
         long expiresAt = Long.parseLong(parts[2]);
         return new RedirectTarget(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[3],
-                expiresAt == NO_EXPIRY ? null : Instant.ofEpochMilli(expiresAt));
+                expiresAt == NO_EXPIRY ? null : Instant.ofEpochMilli(expiresAt), false);
     }
 }

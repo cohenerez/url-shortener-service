@@ -1,16 +1,16 @@
 # URL shortener
 
-Turns long URLs into short links, redirects visitors, and reports clicks.
+Turns long URLs into short links, redirects visitors, reports clicks, and stops harmful links.
 Built with Java 21, Spring Boot 3, Spring Data JPA, Redis, PostgreSQL and React.
 
-![The gateway serves the React site under /app. It sends changes to the write service and reads to the read service. Both use Redis and PostgreSQL.](docs/architecture.svg)
+![The gateway serves the React site under /app. It sends changes to the write service and reads to the read service. Both use Redis and PostgreSQL. The write service can check websites with Google Safe Browsing.](docs/architecture.svg)
 
 | Module | Port | Purpose |
 | --- | --- | --- |
 | `api-gateway` | 8090 | The only public entry point. Sends each request to the right service. |
-| `write-service` | 8092 | Creates, changes and deletes links, and handles sign-up, login and accounts. Creates the database tables and deletes expired links. |
-| `read-service` | 8094 | Redirects visitors, counts clicks, and shows owners their links and statistics. |
-| `frontend` | 8096 | The React site: login, creating links and QR codes, statistics, and the account page. |
+| `write-service` | 8092 | Creates, changes and deletes links. Handles sign-up, login, accounts, reports and suspensions. Creates the database tables and deletes expired links. |
+| `read-service` | 8094 | Redirects visitors, counts clicks, and shows owners their links and statistics. Shows administrators the reports. |
+| `frontend` | 8096 | The React site: login, creating links and QR codes, statistics, the account page, and pages to report and check links. |
 | `common` | | Code both services share: the cache format, API key check, error format and database schema. |
 
 The services run and scale independently. If one is down, the other keeps working.
@@ -64,7 +64,7 @@ curl -X POST localhost:8090/api/v1/urls -H "X-API-Key: $KEY" -H 'Content-Type: a
 
 | Request | Service | Purpose |
 | --- | --- | --- |
-| `GET /{code}` | read | Redirect (302). Unknown: 404. Expired: 410. No key needed. |
+| `GET /{code}` | read | Redirect (302). Unknown: 404. Expired: 410. Suspended or blocked: 403. No key needed. |
 | `GET /api/v1/urls?limit=50&before=` | read | List, newest first. Pass `nextBefore` as `before` for the next page. |
 | `GET /api/v1/urls/{code}` | read | Show one |
 | `GET /api/v1/urls/{code}/analytics?from=&to=` | read | Clicks per day (UTC) and top referrers. Default: the last 30 days. |
@@ -77,10 +77,57 @@ curl -X POST localhost:8090/api/v1/urls -H "X-API-Key: $KEY" -H 'Content-Type: a
 | `POST /api/v1/urls` | write | Create a short URL. Alias already in use: 409. |
 | `PUT /api/v1/urls/{code}` | write | Replace `longUrl` and `expiresAt`. Leaving out `expiresAt` removes the expiration. |
 | `DELETE /api/v1/urls/{code}` | write | Delete |
+| `POST /api/v1/reports` | write | Report a link with its `code`, a `reason` (`PHISHING`, `MALWARE`, `SPAM` or `OTHER`) and optional `details`. No key needed. |
+
+These are for administrators. Others get 403.
+
+| Request | Service | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/admin/reports` | read | Reported links, most reported first |
+| `DELETE /api/v1/admin/urls/{code}/reports` | write | Dismiss the reports of a link |
+| `GET /api/v1/admin/suspended-urls` | read | Suspended links |
+| `PUT /api/v1/admin/urls/{code}/suspension` | write | Suspend a link. `DELETE` restores it. |
+| `GET /api/v1/admin/blocked-domains` | read | Blocked websites |
+| `PUT /api/v1/admin/blocked-domains/{domain}` | write | Block a website and its subdomains. `DELETE` unblocks it. |
 
 Aliases have 3 to 32 letters, digits, `-` or `_`, and cannot start with `0`.
 Errors use the standard `application/problem+json` format. If a service is down, the gateway answers 503.
+If it does not answer within 5 seconds: 504.
 Too many requests: 429, with the seconds to wait in the `Retry-After` header.
+
+## Harmful links
+
+| Protection | How it works |
+| --- | --- |
+| Website check | New and changed links are checked with Google Safe Browsing, and dangerous websites are refused. This needs a key, see below. |
+| Blocked websites | Administrators can block a website and its subdomains. New links to it are refused. Existing ones stop within 5 seconds and work again when it is unblocked. |
+| Reports | Anyone can report a link at `/app/report`, without logging in. A report alone never disables a link. Otherwise anyone could switch off other people's links. |
+| Suspension | Administrators can suspend a link. It stops at once, and its owner cannot change or delete it until it is restored. |
+
+**Administrators** use the Admin page of the site. To appoint one, let them create an account, run this
+command with their email, and let them reload the site:
+
+```sh
+docker compose exec postgres psql -U shortener -c "update users set admin = true where email = 'you@example.com'"
+```
+
+**To turn on the website check**, get a free API key from Google:
+
+1. [Create a project](https://console.cloud.google.com/projectcreate). Skip Google's free trial, which asks for
+   a credit card.
+2. Enable the [Safe Browsing API](https://console.cloud.google.com/apis/library/safebrowsing.googleapis.com).
+3. [Create an API key](https://console.cloud.google.com/apis/credentials).
+
+Put the key in a file named `.env` next to `docker-compose.yml`, and start the system again. Git ignores this file.
+
+```sh
+SAFE_BROWSING_API_KEY=your-key
+```
+
+- Google then receives the long URL of every new or changed link.
+- It is free for non-commercial use only. A business must use Google's Web Risk API instead.
+- Google's list is not complete and can contain mistakes. If Google does not answer within 2 seconds, the
+  link is created without the check.
 
 ## The code
 
@@ -90,12 +137,12 @@ controller, and only repositories talk to PostgreSQL.
 | Package | What belongs there | Examples |
 | --- | --- | --- |
 | `controller` | HTTP requests and responses | `UrlWriteController`, `RedirectController` |
-| `service` | Business rules | `UrlWriteService`, `CounterService`, `ClickRecorder` |
+| `service` | Business rules | `UrlWriteService`, `ModerationService`, `ClickRecorder` |
 | `repository` | Database access with Spring Data JPA | `UrlWriteRepository`, `ClickStatsRepository` |
-| `model` | JPA entities and other core types | `ShortUrl`, `User`, `ClickStats`, `RedirectTarget` |
+| `model` | JPA entities and other core types | `ShortUrl`, `User`, `AbuseReport`, `RedirectTarget` |
 | `dto` | Data shown to API clients | `UrlResponse`, `DayClicks` |
 | `cache` | The Redis cache of redirect targets | `RedirectCache` |
-| `security` | API keys and sessions | `CurrentUserResolver`, `SecretTokens` |
+| `security` | API keys, sessions and administrators | `AuthenticationInterceptor`, `CurrentUserResolver` |
 | `scheduler` | Jobs that run on a timer | `ExpiredUrlCleanup`, `ExpiredSessionCleanup` |
 | `exception` | Errors and how they are answered | `ApiException`, `ApiExceptionHandler` |
 | `config` | Settings and Spring setup | `ShortenerProperties`, `JpaConfig` |
@@ -117,6 +164,7 @@ sequenceDiagram
     participant K as RedirectCache
     C->>S: create
     S->>S: check the URL (LongUrlValidator)
+    S->>S: check the website (DomainBlacklist, SafeBrowsing)
     S->>N: next number (skipped for an alias)
     S->>S: number to code (ShortCodes)
     S->>R: insert
@@ -136,16 +184,25 @@ sequenceDiagram
     opt not cached, or Redis is down
         K->>R: findByCode
     end
+    C->>C: refuse if suspended, expired or blocked
     C->>A: record the click in memory
     C-->>C: answer 302
     Note over A: every 5 seconds, saves the totals<br>through ClickStatsRepository
 ```
 
-### Login
+### Login and permissions
 
-A controller method that has a `User` parameter requires a login. `CurrentUserResolver` finds the user by
-the `X-API-Key` header or the `session` cookie, or answers 401. The database stores only hashes of keys,
-session tokens and passwords (BCrypt).
+For every API request, `AuthenticationInterceptor` finds the user by the `X-API-Key` header or the `session`
+cookie. It stores them in Spring Security's `SecurityContext`, administrators with the role `ADMIN`. The
+database is asked each time, so somebody who is no longer an administrator is refused at once.
+
+- A controller method that has a `User` parameter requires a login. Without one, the answer is 401.
+- The administrator controllers have `@PreAuthorize("hasRole('ADMIN')")`. Everyone else gets 401 or 403, no matter
+  what the site shows. A test finds all endpoints under `/api/v1/admin` and checks this.
+
+Nothing else of Spring Security is used, and `common.yml` switches its login page off.
+
+The database stores only hashes of keys, session tokens and passwords (BCrypt).
 
 A session lasts 30 days. Page scripts cannot read its cookie, and browsers do not send it with requests
 from other sites. The site and the API share one address, so no CORS settings are needed.
@@ -154,14 +211,16 @@ from other sites. The site and the API share one address, so no CORS settings ar
 
 | Table | Entity | Contents |
 | --- | --- | --- |
-| `users` | `User` | Name, and either an API key hash or an email and password hash |
+| `users` | `User` | Name, either an API key hash or an email and password hash, and whether they are an administrator |
 | `sessions` | `LoginSession` | Who is logged in on the site, and until when |
-| `urls` | `ShortUrl` | Code, long URL, owner, expiration, and version |
+| `urls` | `ShortUrl` | Code, long URL, owner, expiration, suspension, and version |
 | `click_stats` | `ClickStats` | Clicks per link, day and referrer |
+| `abuse_reports` | `AbuseReport` | Reports that no administrator has handled yet |
+| `blocked_domains` | `BlockedDomain` | Websites that links may not lead to |
 
 Flyway creates the tables from `common/src/main/resources/db/migration`; Hibernate never changes them. To
-change a table, add a new file such as `V4__add_something.sql` and update the entity. Do not edit a
-migration that has already run.
+change a table, add a new file such as `V5__add_something.sql` and update the entity. Do not edit a
+migration that has already run, not even its comments: Flyway notices, and the services do not start.
 
 Saving clicks is the one native SQL query. It inserts a row or adds to it in a single step, which JPA
 cannot do, and which keeps the totals right when several instances save at once.
@@ -197,12 +256,33 @@ a marker in the cache for an hour, so that a late change cannot bring the link b
 visitors never wait for analytics. If an instance crashes, up to 5 seconds of its clicks are lost. Only
 the referrer's host name is stored, and nothing about the visitor.
 
+**Blocked websites.** Each service keeps the list in memory and reads it again every 5 seconds, so checking it
+does not slow down redirects. Because it is checked on every visit, blocking also stops existing links.
+
+**Slow and broken services.** Nobody should wait long for something that is broken, so calls have a time limit.
+The first two in this table also have a circuit breaker from
+[Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker). If almost all calls of the last seconds
+failed, it stops calling for a moment, and requests get an answer at once. Then a few calls test whether it
+works again.
+
+| Call | Time limit | If it fails | Circuit breaker |
+| --- | --- | --- | --- |
+| Gateway to a service | 2 s to connect, 5 s to answer | 503 or 504 | 503 at once, for 5 s |
+| `write-service` to Google | 2 s | The link is created without the check | Google is not asked for 10 s |
+| `read-service` to PostgreSQL | 3 s | 503, but links in the cache keep working | |
+| Services to Redis | 50 ms | Redirects use PostgreSQL instead | |
+
+For the gateway, only calls without an answer count as failures. A service that answers with an error such as
+500 may still do other things well. The settings are under `resilience4j` in the `application.yml` of
+`api-gateway` and `write-service`.
+
 **Rate limits.** The gateway counts the requests of each client address in Redis, so all gateway instances
 share the counts. An allowance refills steadily, and unused requests are kept for up to a minute.
 
 | Requests | Per minute | Setting |
 | --- | --- | --- |
 | Login, sign-up, registering, and changing the account | 10 | `LOGINS_PER_MINUTE` |
+| Reports of harmful links | 10 | `REPORTS_PER_MINUTE` |
 | Other changes | 120 | `WRITES_PER_MINUTE` |
 | Reads and redirects | 1,200 | `READS_PER_MINUTE` |
 
@@ -228,6 +308,8 @@ statistics, and the alias can be used again.
   work. Metrics are at `/actuator/prometheus` on the same ports.
 - **Make only port 8090 public.** The gateway limits requests there. Refused requests are counted in the
   `shortener_requests_limited_total` metric.
+- **Watch the circuit breakers.** The `resilience4j_circuitbreaker_state` metric shows which ones are open. The
+  gateway also logs every change.
 - **`TRUSTED_PROXIES`** must be the number of proxies or load balancers in front of the gateway. If it is too
   low, all visitors share one allowance. If it is too high, clients can avoid the limits by forging the
   `X-Forwarded-For` header.
@@ -255,6 +337,12 @@ The target is 1 billion URLs and 100 million daily users.
   already reserved and then answers 503. Redirects, aliases and edits keep working.
 - If Redis or `write-service` fails at the moment a link is created, changed or deleted, visitors can get the
   old answer for up to an hour.
+- The website check happens when a link is created or changed. If a website turns dangerous later, only a
+  report brings it to light. A link can also lead to a harmless page that forwards visitors to a harmful one.
+- If `read-service` starts while PostgreSQL is down, it does not know the blocked websites until PostgreSQL is
+  back. Suspended links in the cache are still refused.
+- Database queries of `write-service` have no time limit, because the hourly cleanup and changes to tables can
+  take long. If PostgreSQL hangs, the gateway still answers after 5 seconds.
 - If the hourly cleanup fails between deleting links and deleting their statistics, those statistics stay
   in the database. They are never shown.
 - Codes look random but can be worked out from this source code. Do not rely on them to keep a URL secret.

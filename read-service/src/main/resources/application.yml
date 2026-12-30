@@ -7,7 +7,7 @@ spring:
     hikari:
       data-source-properties:
 
-        socketTimeout: 5
+        socketTimeout: 3
 
 server:
   port: ${PORT:8094}

@@ -31,7 +31,7 @@ class RedirectTest extends IntegrationTest {
     @Test
     void aliasWorksRightAfterItWasMissed() throws Exception {
         assertThat(visit("soon").statusCode()).isEqualTo(404);
-        cache.put("soon", new RedirectTarget(1, 0, TARGET, null)); // As write-service does.
+        cache.put("soon", new RedirectTarget(1, 0, TARGET, null, false)); // As write-service does.
         assertThat(visit("soon").statusCode()).isEqualTo(302);
     }
 
@@ -48,6 +48,33 @@ class RedirectTest extends IntegrationTest {
     }
 
     @Test
+    void suspendedUrlIsRefused() throws Exception {
+        addUrl("harmful");
+        jdbc.update("UPDATE urls SET suspended_at = now()");
+        assertThat(visit("harmful").statusCode()).isEqualTo(403);
+
+        jdbc.update("DELETE FROM urls");
+        HttpResponse<String> response = visit("harmful");
+        assertThat(response.statusCode()).as("from the cache").isEqualTo(403);
+        assertThat(response.body()).contains("suspended").doesNotContain(TARGET);
+    }
+
+    @Test
+    void blockingAWebsiteStopsItsExistingLinks() throws Exception {
+        addUrl("cached");
+        addUrl("uncached");
+        visit("cached");
+        jdbc.update("INSERT INTO blocked_domains VALUES ('example.com')");
+        blacklist.refresh();
+        assertThat(visit("cached").statusCode()).isEqualTo(403);
+        assertThat(visit("uncached").statusCode()).isEqualTo(403);
+
+        jdbc.update("DELETE FROM blocked_domains");
+        blacklist.refresh();
+        assertThat(visit("cached").statusCode()).isEqualTo(302);
+    }
+
+    @Test
     void cachedLinksWorkWhileTheDatabaseHangs() throws Exception {
         addUrl("cached");
         addUrl("uncached");
@@ -55,6 +82,7 @@ class RedirectTest extends IntegrationTest {
         POSTGRES.getDockerClient().pauseContainerCmd(POSTGRES.getContainerId()).exec();
         try {
             assertThat(visit("cached").statusCode()).isEqualTo(302);
+            assertThat(visit("cached", "Cookie", "session=any").statusCode()).isEqualTo(302);
             assertThat(visit("uncached").statusCode()).isEqualTo(503);
         } finally {
             POSTGRES.getDockerClient().unpauseContainerCmd(POSTGRES.getContainerId()).exec();

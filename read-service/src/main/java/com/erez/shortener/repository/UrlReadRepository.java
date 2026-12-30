@@ -15,4 +15,6 @@ public interface UrlReadRepository extends JpaRepository<ShortUrl, Long> {
     Optional<ShortUrl> findByCodeAndUserId(String code, long userId);
 
     List<ShortUrl> findByUserIdAndIdLessThanOrderByIdDesc(long userId, long beforeId, Limit limit);
+
+    List<ShortUrl> findBySuspendedAtNotNullOrderBySuspendedAtDesc(Limit limit);
 }

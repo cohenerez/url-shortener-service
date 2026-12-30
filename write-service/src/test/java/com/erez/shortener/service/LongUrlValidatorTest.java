@@ -25,6 +25,7 @@ class LongUrlValidatorTest {
             "https://example.com/?q={x} https://example.com/?q=%7Bx%7D",
             "https://example.com/café https://example.com/caf%C3%A9",
             "http://192.168.0.1/ http://192.168.0.1/",
+            "https://007.0x0.example/ https://007.0x0.example/",
             "http://[::1]/ http://[::1]/"
     })
     void acceptsWebUrls(String input, String stored) {
@@ -36,6 +37,8 @@ class LongUrlValidatorTest {
             "not a url", "example.com", "https://", "https:///path", "https://exa mple.com",
             "javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd", "ftp://example.com",
             "https://sho.rt/abc", "http://SHO.RT:80/abc",
+            "http://192.0.2.01/", "http://3221225985/", "http://0xC0000201/",
+            "http://[::ffff:192.0.2.1]/", "http://[0:0:0:0:0:FFFF:c000:201]/",
             "https://example.com/\r\nSet-Cookie: a=b", "https://example.com/\0"
     })
     void rejectsEverythingElse(String input) {

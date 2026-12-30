@@ -1,5 +1,10 @@
 # Settings shared by write-service and read-service. Both import this file.
 spring:
+  autoconfigure:
+    # The login is our own. These would add another user, and a login page in front of everything.
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   threads:
     virtual:
       enabled: true
@@ -10,6 +15,7 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:20}
       connection-timeout: 2000
+      validation-timeout: 2000
   jpa:
     open-in-view: false
     # Lets read-service start, and serve cached links, while the database is down.
@@ -32,6 +38,9 @@ spring:
 
 server:
   shutdown: graceful
+  tomcat:
+    # New connections that may wait. If many visitors come at once and it is full, some are turned away.
+    accept-count: 1000
 
 # Metrics and health live on their own port so they are never publicly routable.
 management:
@@ -57,3 +66,5 @@ shortener:
   cache:
     ttl: 1h
     negative-ttl: 30s
+  # How soon a newly blocked domain stops working.
+  blacklist-refresh-interval: 5s

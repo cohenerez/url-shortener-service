@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 public class AccountService {
 
     public static final Duration SESSION_LENGTH = Duration.ofDays(30);
-    /** BCrypt cannot use more. */
     private static final int MAX_PASSWORD_BYTES = 72;
 
     private final UserRepository users;
@@ -46,7 +45,6 @@ public class AccountService {
 
     public User logIn(String email, String password) {
         User user = users.findByEmail(normalize(email)).orElse(null);
-        // Checks a password even for unknown emails, so that the response time does not reveal them.
         String hash = user == null ? unknownUserHash : user.getPasswordHash();
         if (isTooLong(password) || !passwords.matches(password, hash) || user == null) {
             throw ApiException.wrongLogin();
@@ -54,7 +52,6 @@ public class AccountService {
         return user;
     }
 
-    /** Returns the token for the session cookie. */
     public String startSession(User user) {
         String token = SecretTokens.create();
         sessions.save(new LoginSession(
@@ -66,7 +63,6 @@ public class AccountService {
         sessions.deleteById(SecretTokens.hash(token));
     }
 
-    /** The email is the login, so changing it requires the current password. */
     public User updateProfile(User user, String name, String email, String currentPassword) {
         String normalized = normalize(email);
         if (!normalized.equals(user.getEmail())) {
@@ -86,7 +82,7 @@ public class AccountService {
         try {
             return users.saveAndFlush(user);
         } catch (DuplicateKeyException e) {
-            throw ApiException.emailTaken(); // Someone else took it at the same moment.
+            throw ApiException.emailTaken();
         }
     }
 
@@ -95,6 +91,7 @@ public class AccountService {
     }
 
     private static String normalize(String email) {
+
         return email.toLowerCase(Locale.ROOT);
     }
 }

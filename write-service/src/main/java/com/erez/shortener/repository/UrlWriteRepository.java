@@ -20,6 +20,8 @@ public interface UrlWriteRepository extends JpaRepository<ShortUrl, Long> {
 
     boolean existsByCode(String code);
 
+    Optional<ShortUrl> findByCode(String code);
+
 
     default Optional<ShortUrl> insert(ShortUrl url) {
         try {
@@ -29,17 +31,33 @@ public interface UrlWriteRepository extends JpaRepository<ShortUrl, Long> {
         }
     }
 
+    /** A suspended URL is returned as it is. */
     @Transactional
     default Optional<ShortUrl> updateOwned(String code, long userId, String longUrl, Instant expiresAt) {
         Optional<ShortUrl> url = findByCodeAndUserId(code, userId);
-        url.ifPresent(found -> found.change(longUrl, expiresAt));
+        url.filter(found -> !found.isSuspended()).ifPresent(found -> found.change(longUrl, expiresAt));
+        return url;
+    }
+
+    /** A suspended URL is returned, but not deleted. */
+    @Transactional
+    default Optional<ShortUrl> deleteOwned(String code, long userId) {
+        Optional<ShortUrl> url = findByCodeAndUserId(code, userId);
+        url.filter(found -> !found.isSuspended()).ifPresent(this::delete);
         return url;
     }
 
     @Transactional
-    default Optional<ShortUrl> deleteOwned(String code, long userId) {
-        Optional<ShortUrl> url = findByCodeAndUserId(code, userId);
-        url.ifPresent(this::delete);
+    default Optional<ShortUrl> suspend(String code, Instant now) {
+        Optional<ShortUrl> url = findAndLockByCode(code);
+        url.ifPresent(found -> found.suspend(now));
+        return url;
+    }
+
+    @Transactional
+    default Optional<ShortUrl> restore(String code) {
+        Optional<ShortUrl> url = findAndLockByCode(code);
+        url.ifPresent(ShortUrl::restore);
         return url;
     }
 
@@ -66,6 +84,10 @@ public interface UrlWriteRepository extends JpaRepository<ShortUrl, Long> {
     /** Locks the row, so that a simultaneous change or delete waits instead of failing. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<ShortUrl> findByCodeAndUserId(String code, long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from ShortUrl u where u.code = :code")
+    Optional<ShortUrl> findAndLockByCode(String code);
 
     /**
      * The timeout of -2 is Hibernate's SKIP LOCKED: several instances can run the cleanup at once

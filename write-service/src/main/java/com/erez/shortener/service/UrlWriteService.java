@@ -20,23 +20,30 @@ public class UrlWriteService {
     private static final Logger log = LoggerFactory.getLogger(UrlWriteService.class);
     private static final int MAX_ATTEMPTS = 3;
     private static final Instant LATEST_EXPIRY = Instant.parse("9999-12-31T00:00:00Z");
+    // Google requires careful wording and this notice.
+    private static final String DANGEROUS_WEBSITE = "This website may be dangerous, so it cannot be shortened. "
+            + "Advisory provided by Google: https://developers.google.com/safe-browsing/v4/advisory";
 
     private final UrlWriteRepository urls;
     private final CounterService counter;
     private final LongUrlValidator validator;
+    private final DomainBlacklist blacklist;
+    private final SafeBrowsing safeBrowsing;
     private final RedirectCache cache;
 
-    public UrlWriteService(
-            UrlWriteRepository urls, CounterService counter, LongUrlValidator validator, RedirectCache cache) {
+    public UrlWriteService(UrlWriteRepository urls, CounterService counter, LongUrlValidator validator,
+                           DomainBlacklist blacklist, SafeBrowsing safeBrowsing, RedirectCache cache) {
         this.urls = urls;
         this.counter = counter;
         this.validator = validator;
+        this.blacklist = blacklist;
+        this.safeBrowsing = safeBrowsing;
         this.cache = cache;
     }
 
     public ShortUrl create(long userId, String longUrl, String alias, Instant expiresAt) {
         checkExpiry(expiresAt);
-        String target = validator.validate(longUrl);
+        String target = checkWebsite(longUrl);
         ShortUrl created = alias == null
                 ? insertWithGeneratedCode(userId, target, expiresAt)
                 : insertWithAlias(userId, target, alias, expiresAt);
@@ -46,20 +53,38 @@ public class UrlWriteService {
 
     public ShortUrl update(long userId, String code, String longUrl, Instant expiresAt) {
         checkExpiry(expiresAt);
-        ShortUrl updated = urls.updateOwned(code, userId, validator.validate(longUrl), expiresAt)
-                .orElseThrow(ApiException::notFound);
+        ShortUrl updated = notSuspended(urls.updateOwned(code, userId, checkWebsite(longUrl), expiresAt));
         cache.put(updated.getCode(), RedirectTarget.of(updated));
         return updated;
     }
 
     public void delete(long userId, String code) {
-        ShortUrl deleted = urls.deleteOwned(code, userId).orElseThrow(ApiException::notFound);
+        ShortUrl deleted = notSuspended(urls.deleteOwned(code, userId));
         cache.putDeleted(code, RedirectTarget.of(deleted));
         try {
             urls.deleteStatistics(List.of(deleted.getId()));
         } catch (DataAccessException | TransactionException e) {
             log.warn("Could not delete the statistics of URL {}: {}", deleted.getId(), e.getMessage());
         }
+    }
+
+    private String checkWebsite(String longUrl) {
+        String target = validator.validate(longUrl);
+        if (blacklist.blocks(target)) {
+            throw ApiException.badRequest("Links to this website are not allowed");
+        }
+        if (safeBrowsing.isDangerous(target)) {
+            throw ApiException.badRequest(DANGEROUS_WEBSITE);
+        }
+        return target;
+    }
+
+    private static ShortUrl notSuspended(Optional<ShortUrl> url) {
+        ShortUrl found = url.orElseThrow(ApiException::notFound);
+        if (found.isSuspended()) {
+            throw ApiException.suspended();
+        }
+        return found;
     }
 
     private ShortUrl insertWithAlias(long userId, String longUrl, String alias, Instant expiresAt) {

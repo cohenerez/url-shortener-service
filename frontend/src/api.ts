@@ -72,7 +72,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const problem = await response.json().catch(() => null);
     throw new ApiError(response.status, problem?.detail ?? 'Something went wrong. Please try again.');
   }
-  return response.status === 204 ? (undefined as T) : response.json();
+  const text = await response.text();
+  return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }
 
 const link = (code: string) => `/urls/${encodeURIComponent(code)}`;

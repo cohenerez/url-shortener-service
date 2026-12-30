@@ -21,6 +21,9 @@ class UrlWriteServiceTest extends IntegrationTest {
     @Autowired private UrlWriteRepository urls;
     @Autowired private CounterService counter;
     @Autowired private LongUrlValidator validator;
+    @Autowired private DomainBlacklist blacklist;
+    @Autowired private SafeBrowsing safeBrowsing;
+    @Autowired private ModerationService moderation;
     @Autowired private ShortenerProperties properties;
     private long userId;
 
@@ -48,13 +51,19 @@ class UrlWriteServiceTest extends IntegrationTest {
         assertThat(cached("link").longUrl()).isEqualTo(NEW);
     }
 
+    @Test
+    void lateUpdateCannotUndoASuspension() {
+        overtakenBy(() -> moderation.suspend("link")).update(userId, "link", OLD, null);
+        assertThat(cached("link").suspended()).isTrue();
+    }
+
     /** A service that is interrupted by a newer change between the database and the cache. */
     private UrlWriteService overtakenBy(Runnable newerChange) {
-        return new UrlWriteService(urls, counter, validator, new RedirectCache(redis, properties) {
+        return new UrlWriteService(urls, counter, validator, blacklist, safeBrowsing, new RedirectCache(redis, properties) {
             @Override
-            public void put(String code, RedirectTarget target) {
+            public boolean put(String code, RedirectTarget target) {
                 newerChange.run();
-                super.put(code, target);
+                return super.put(code, target);
             }
 
             @Override

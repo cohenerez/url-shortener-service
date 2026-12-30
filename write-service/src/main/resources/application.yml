@@ -10,7 +10,31 @@ management:
   server:
     port: ${MANAGEMENT_PORT:8093}
 
+# While Google Safe Browsing fails, links are created at once, without the check.
+resilience4j:
+  circuitbreaker:
+    instances:
+      google:
+        sliding-window-type: TIME_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 80
+        wait-duration-in-open-state: 10s
+        # Not refusals (4xx): with odd URLs, anyone could cause them and switch the check off.
+        record-exceptions:
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+  timelimiter:
+    instances:
+      google:
+        timeout-duration: 2s
+
 shortener:
+  safe-browsing:
+    url: https://safebrowsing.googleapis.com
+    # Without a key, websites are not checked.
+    api-key: ${SAFE_BROWSING_API_KEY:}
   counter:
     block-size: 1000
   cleanup:

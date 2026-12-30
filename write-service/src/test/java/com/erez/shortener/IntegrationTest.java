@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.erez.shortener.cache.RedirectCache;
 import com.erez.shortener.model.RedirectTarget;
+import com.erez.shortener.service.DomainBlacklist;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -25,6 +26,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.lifecycle.Startables;
@@ -38,7 +41,11 @@ import org.testcontainers.lifecycle.Startables;
         "shortener.redis-command-timeout=500ms",
         // Tests run the cleanup themselves, in small batches.
         "shortener.cleanup.cron=-",
-        "shortener.cleanup.batch-size=2"
+        "shortener.cleanup.batch-size=2",
+        "shortener.blacklist-refresh-interval=1h",
+        "shortener.safe-browsing.api-key=test-key",
+        "resilience4j.timelimiter.instances.google.timeout-duration=1s",
+        "resilience4j.circuitbreaker.instances.google.wait-duration-in-open-state=1s"
 })
 public abstract class IntegrationTest {
 
@@ -48,8 +55,15 @@ public abstract class IntegrationTest {
     @ServiceConnection(name = "redis")
     protected static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
+    protected static final SafeBrowsingStub GOOGLE = new SafeBrowsingStub();
+
     static {
         Startables.deepStart(POSTGRES, REDIS).join();
+    }
+
+    @DynamicPropertySource
+    static void google(DynamicPropertyRegistry registry) {
+        registry.add("shortener.safe-browsing.url", GOOGLE::url);
     }
 
     protected static final String TARGET = "https://example.com/some/long/path?q=1";
@@ -57,6 +71,7 @@ public abstract class IntegrationTest {
     @LocalServerPort private int port;
     @Autowired private ObjectMapper json;
     @Autowired protected RedirectCache cache;
+    @Autowired private DomainBlacklist blacklist;
     @Autowired protected StringRedisTemplate redis;
     @Autowired protected JdbcTemplate jdbc;
 
@@ -65,8 +80,9 @@ public abstract class IntegrationTest {
 
     @BeforeEach
     void startClean() throws Exception {
-        jdbc.execute("TRUNCATE users, sessions, urls, click_stats");
-        Set<String> cached = redis.keys("shortener:url:*");
+        jdbc.execute("TRUNCATE users, sessions, urls, click_stats, abuse_reports, blocked_domains");
+        blacklist.refresh();
+        Set<String> cached = redis.keys("shortener:[us]*");
         if (!cached.isEmpty()) {
             redis.delete(cached);
         }

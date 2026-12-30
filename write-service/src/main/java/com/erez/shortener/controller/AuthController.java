@@ -3,7 +3,7 @@ package com.erez.shortener.controller;
 import com.erez.shortener.config.ShortenerProperties;
 import com.erez.shortener.dto.AccountResponse;
 import com.erez.shortener.model.User;
-import com.erez.shortener.security.CurrentUserResolver;
+import com.erez.shortener.security.AuthenticationInterceptor;
 import com.erez.shortener.service.AccountService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -66,7 +66,7 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logOut(
-            @CookieValue(name = CurrentUserResolver.SESSION_COOKIE, required = false) String token) {
+            @CookieValue(name = AuthenticationInterceptor.SESSION_COOKIE, required = false) String token) {
         if (token != null) {
             accounts.endSession(token);
         }
@@ -83,7 +83,7 @@ public class AuthController {
 
     /** HttpOnly keeps scripts from reading it; SameSite keeps other sites from using it. */
     private String cookie(String value, Duration maxAge) {
-        return ResponseCookie.from(CurrentUserResolver.SESSION_COOKIE, value)
+        return ResponseCookie.from(AuthenticationInterceptor.SESSION_COOKIE, value)
                 .httpOnly(true)
                 .secure(https)
                 .sameSite("Strict")

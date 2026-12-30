@@ -48,14 +48,14 @@ class RedirectCacheTest extends IntegrationTest {
 
     @Test
     void expiredLinkStillKeepsOlderVersionsOut() throws Exception {
-        cache.put("link", new RedirectTarget(1, 1, TARGET, Instant.now().plusMillis(100)));
+        cache.put("link", new RedirectTarget(1, 1, TARGET, Instant.now().plusMillis(100), false));
         Thread.sleep(150);
         cache.put("link", version(0));
         assertThat(cached("link").version()).isEqualTo(1);
     }
 
     private static RedirectTarget version(long version) {
-        return new RedirectTarget(1, version, "https://example.com/" + version, null);
+        return new RedirectTarget(1, version, "https://example.com/" + version, null, false);
     }
 
     private RedirectTarget cached(String code) {

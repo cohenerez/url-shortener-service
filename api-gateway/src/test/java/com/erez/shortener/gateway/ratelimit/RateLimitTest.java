@@ -24,7 +24,7 @@ import org.testcontainers.containers.GenericContainer;
 /** One proxy is trusted here, so that a test can act as several clients. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "management.server.port=0", "gateway.trusted-proxies=1",
-        "LOGINS_PER_MINUTE=3", "WRITES_PER_MINUTE=5", "READS_PER_MINUTE=20"
+        "LOGINS_PER_MINUTE=3", "REPORTS_PER_MINUTE=3", "WRITES_PER_MINUTE=5", "READS_PER_MINUTE=20"
 })
 class RateLimitTest {
 
@@ -71,6 +71,13 @@ class RateLimitTest {
         assertThat(statuses(1, HttpMethod.POST, "/api/v1/auth/login", "192.0.2.2")).containsExactly(200);
         assertThat(statuses(1, HttpMethod.POST, "/api/v1/urls", "192.0.2.1")).containsExactly(200);
         assertThat(statuses(1, HttpMethod.GET, "/my-link", "192.0.2.1")).containsExactly(200);
+    }
+
+    @Test
+    void reportsAreLimitedWithoutLockingAnyoneOut() {
+        assertThat(statuses(10, HttpMethod.POST, "/api/v1/reports", "192.0.2.1"))
+                .startsWith(200, 200, 200).endsWith(429, 429, 429);
+        assertThat(statuses(1, HttpMethod.POST, "/api/v1/auth/login", "192.0.2.1")).containsExactly(200);
     }
 
     @Test
