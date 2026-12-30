@@ -19,6 +19,7 @@ export interface LinkPage {
 }
 
 export interface Analytics {
+  code: string;
   from: string;
   to: string;
   totalClicks: number;
