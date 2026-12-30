@@ -1,6 +1,7 @@
 package com.erez.shortener.cache;
 
 import com.erez.shortener.config.ShortenerProperties;
+import com.erez.shortener.model.ModerationStatus;
 import com.erez.shortener.model.RedirectTarget;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,16 +22,11 @@ import org.springframework.stereotype.Component;
 public class RedirectCache {
 
     private static final Logger log = LoggerFactory.getLogger(RedirectCache.class);
-    // Use a new number when the format of the entries changes.
-    private static final String PREFIX = "shortener:url:v2:";
+    private static final String PREFIX = "shortener:url:v3:";
     private static final String MISSING = "-";
-    private static final String SUSPENDED = "!";
     private static final long NO_EXPIRY = -1;
 
-    /**
-     * Changes can reach Redis in the wrong order, so an entry is stored only if no newer one is cached.
-     * A higher id is newer (the alias was deleted and created again), and then a higher version.
-     */
+
     private static final RedisScript<Long> STORE = RedisScript.of("""
             local function age(entry)
                 local id, version = string.match(entry, '^(%d+)|(%d+)|')
@@ -92,12 +88,10 @@ public class RedirectCache {
         return loaded;
     }
 
-    /** Returns false if Redis did not accept the change, so that visitors may still get the old target. */
     public boolean put(String code, RedirectTarget target) {
         return storeChange(code, encode(target));
     }
 
-    /** Leaves a marker, so that an older change that arrives late cannot bring the link back. */
     public void putDeleted(String code, RedirectTarget deleted) {
         storeChange(code, deleted.urlId() + "|" + (deleted.version() + 1) + "|" + MISSING);
     }
@@ -124,31 +118,24 @@ public class RedirectCache {
         }
     }
 
-    // The TTL does not depend on the link's expiration: an entry keeps older ones out only while it is cached.
     private void store(String code, String entry, Duration ttl) {
         redis.execute(STORE, List.of(PREFIX + code), entry, Long.toString(ttl.toMillis()));
     }
 
-    // Formats: id|version|expiresAtMillis|longUrl, id|version|- if deleted, id|version|! if suspended,
-    // or - for an unknown code
     private static String encode(RedirectTarget target) {
-        if (target.suspended()) {
-            return target.urlId() + "|" + target.version() + "|" + SUSPENDED;
-        }
         long expiresAt = target.expiresAt() == null ? NO_EXPIRY : target.expiresAt().toEpochMilli();
-        return target.urlId() + "|" + target.version() + "|" + expiresAt + "|" + target.longUrl();
+        return target.urlId() + "|" + target.version() + "|" + target.status() + "|" + expiresAt + "|"
+                + target.longUrl();
     }
 
     private static RedirectTarget decode(String entry) {
-        String[] parts = entry.split("\\|", 4);
-        if (parts.length == 3 && parts[2].equals(SUSPENDED)) {
-            return new RedirectTarget(Long.parseLong(parts[0]), Long.parseLong(parts[1]), "", null, true);
-        }
-        if (parts.length < 4) {
+        String[] parts = entry.split("\\|", 5);
+        if (parts.length < 5) {
             return RedirectTarget.MISSING;
         }
-        long expiresAt = Long.parseLong(parts[2]);
-        return new RedirectTarget(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[3],
-                expiresAt == NO_EXPIRY ? null : Instant.ofEpochMilli(expiresAt), false);
+        long expiresAt = Long.parseLong(parts[3]);
+        return new RedirectTarget(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[4],
+                expiresAt == NO_EXPIRY ? null : Instant.ofEpochMilli(expiresAt),
+                ModerationStatus.valueOf(parts[2]));
     }
 }

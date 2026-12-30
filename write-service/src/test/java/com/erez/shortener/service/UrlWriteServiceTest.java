@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.erez.shortener.IntegrationTest;
 import com.erez.shortener.cache.RedirectCache;
 import com.erez.shortener.config.ShortenerProperties;
+import com.erez.shortener.model.ModerationStatus;
 import com.erez.shortener.model.RedirectTarget;
 import com.erez.shortener.repository.UrlWriteRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,8 +22,7 @@ class UrlWriteServiceTest extends IntegrationTest {
     @Autowired private UrlWriteRepository urls;
     @Autowired private CounterService counter;
     @Autowired private LongUrlValidator validator;
-    @Autowired private DomainBlacklist blacklist;
-    @Autowired private SafeBrowsing safeBrowsing;
+    @Autowired private WebsiteCheck websites;
     @Autowired private ModerationService moderation;
     @Autowired private ShortenerProperties properties;
     private long userId;
@@ -54,12 +54,12 @@ class UrlWriteServiceTest extends IntegrationTest {
     @Test
     void lateUpdateCannotUndoASuspension() {
         overtakenBy(() -> moderation.suspend("link")).update(userId, "link", OLD, null);
-        assertThat(cached("link").suspended()).isTrue();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.SUSPENDED);
     }
 
     /** A service that is interrupted by a newer change between the database and the cache. */
     private UrlWriteService overtakenBy(Runnable newerChange) {
-        return new UrlWriteService(urls, counter, validator, blacklist, safeBrowsing, new RedirectCache(redis, properties) {
+        return new UrlWriteService(urls, counter, validator, websites, new RedirectCache(redis, properties) {
             @Override
             public boolean put(String code, RedirectTarget target) {
                 newerChange.run();

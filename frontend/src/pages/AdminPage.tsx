@@ -129,7 +129,7 @@ export function AdminPage() {
 
       {blocking && (
         <Dialog title={`Block ${blocking}?`} onClose={() => setBlocking(null)}>
-          <p>All links to this website and its subdomains stop working within a few seconds, until you unblock it.</p>
+          <p>All links to this website and its subdomains stop working within 5 seconds, until you unblock it.</p>
           <div className="row end">
             <button autoFocus onClick={() => setBlocking(null)}>Cancel</button>
             <ActionButton className="danger solid" action={() => api.block(blocking)}

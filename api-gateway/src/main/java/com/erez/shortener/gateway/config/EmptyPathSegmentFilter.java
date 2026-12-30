@@ -12,10 +12,7 @@ import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
-/**
- * Refuses paths such as //api/v1/auth/login. The services ignore the extra slash but the routes do not,
- * so such a request would get around the rate limit for logins.
- */
+
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class EmptyPathSegmentFilter implements WebFilter {

@@ -43,6 +43,18 @@ class DomainBlacklistTest {
     }
 
     @Test
+    void aSlowOlderAnswerDoesNotReplaceANewerOne() {
+        when(repository.findAll())
+                .thenAnswer(slow -> {
+                    blacklist.refresh();
+                    return List.of();
+                })
+                .thenReturn(List.of(new BlockedDomain("new.example")));
+        blacklist.refresh();
+        assertThat(blacklist.blocks("https://new.example")).isTrue();
+    }
+
+    @Test
     void keepsTheLastListWhileTheDatabaseIsDown() {
         when(repository.findAll()).thenThrow(new DataAccessResourceFailureException("down"));
         blacklist.refresh();

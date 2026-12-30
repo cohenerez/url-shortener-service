@@ -3,6 +3,8 @@ package com.erez.shortener.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.erez.shortener.IntegrationTest;
+import com.erez.shortener.SafeBrowsingStub;
+import com.erez.shortener.model.ModerationStatus;
 import com.erez.shortener.security.SecretTokens;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,26 +57,42 @@ class ModerationApiTest extends IntegrationTest {
             return null;
         });
         assertThat(reasons()).hasSizeBetween(50, 54);
-        assertThat(cached("link").suspended()).isFalse();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.ACTIVE);
     }
 
     @Test
     void suspendedLinkStopsAtOnceUntilItIsRestored() throws Exception {
         report(Map.of("code", "link", "reason", "MALWARE"));
         assertThat(admin("PUT", "/urls/link/suspension")).isEqualTo(204);
-        assertThat(cached("link").suspended()).isTrue();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.SUSPENDED);
         assertThat(reasons()).as("the report is handled").isEmpty();
         assertThat(report(Map.of("code", "link", "reason", "MALWARE"))).isEqualTo(204);
         assertThat(reasons()).as("nothing left to do").isEmpty();
 
         assertThat(change("PUT")).as("the owner cannot get around it").isEqualTo(403);
         assertThat(change("DELETE")).isEqualTo(403);
-        assertThat(cached("link").suspended()).isTrue();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.SUSPENDED);
 
         assertThat(admin("DELETE", "/urls/link/suspension")).isEqualTo(204);
-        assertThat(cached("link").longUrl()).isEqualTo(TARGET);
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.ACTIVE);
         assertThat(change("DELETE")).isEqualTo(204);
         assertThat(admin("PUT", "/urls/link/suspension")).isEqualTo(404);
+    }
+
+    @Test
+    void restoringChecksTheWebsiteAgain() throws Exception {
+        admin("PUT", "/urls/link/suspension");
+        admin("PUT", "/blocked-domains/example.com");
+        assertThat(admin("DELETE", "/urls/link/suspension")).as("blocked").isEqualTo(400);
+        admin("DELETE", "/blocked-domains/example.com");
+
+        jdbc.update("UPDATE urls SET long_url = ?", SafeBrowsingStub.DANGEROUS);
+        assertThat(admin("DELETE", "/urls/link/suspension")).as("became dangerous").isEqualTo(400);
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.SUSPENDED);
+
+        jdbc.update("UPDATE urls SET long_url = ?", SafeBrowsingStub.FAILS);
+        assertThat(admin("DELETE", "/urls/link/suspension")).as("no answer").isEqualTo(204);
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.PENDING);
     }
 
     @Test
@@ -86,7 +104,7 @@ class ModerationApiTest extends IntegrationTest {
             REDIS.getDockerClient().unpauseContainerCmd(REDIS.getContainerId()).exec();
         }
         assertThat(admin("PUT", "/urls/link/suspension")).isEqualTo(204);
-        assertThat(cached("link").suspended()).isTrue();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.SUSPENDED);
     }
 
     @Test
@@ -96,7 +114,7 @@ class ModerationApiTest extends IntegrationTest {
         report(Map.of("code", "other", "reason", "OTHER"));
         assertThat(admin("DELETE", "/urls/link/reports")).isEqualTo(204);
         assertThat(reasons()).containsExactly("OTHER");
-        assertThat(cached("link").suspended()).isFalse();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.ACTIVE);
     }
 
     @Test
@@ -154,7 +172,7 @@ class ModerationApiTest extends IntegrationTest {
     void onlyAdministratorsAreLetIn(String path) throws Exception {
         assertThat(api("PUT", path, null, null).statusCode()).isIn(400, 401, 404);
         assertThat(api("PUT", path, apiKey, null).statusCode()).isIn(400, 403, 404);
-        assertThat(cached("link").suspended()).isFalse();
+        assertThat(cached("link").status()).isEqualTo(ModerationStatus.ACTIVE);
     }
 
     private int report(Map<String, ?> report) throws Exception {

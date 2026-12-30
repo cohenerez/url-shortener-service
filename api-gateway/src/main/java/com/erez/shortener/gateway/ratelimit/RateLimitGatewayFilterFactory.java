@@ -17,12 +17,7 @@ import org.springframework.web.ErrorResponseException;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
-/**
- * The RateLimit filter of the routes in application.yml. Each client has its own allowance per route,
- * which refills steadily. The counts are in Redis, so all gateway instances share them.
- *
- * <p>If Redis is down or slow, requests are let through: links must keep working.
- */
+
 @Component
 class RateLimitGatewayFilterFactory extends AbstractGatewayFilterFactory<RateLimitGatewayFilterFactory.Config> {
 
@@ -52,7 +47,6 @@ class RateLimitGatewayFilterFactory extends AbstractGatewayFilterFactory<RateLim
             throw new IllegalArgumentException("RateLimit must be at least 1, but is " + perMinute);
         }
         String route = config.getRouteId();
-        // The limiter adds whole tokens per second. A request costs 60, so the rate is per minute.
         limiter.getConfig().put(route, new RedisRateLimiter.Config()
                 .setReplenishRate(perMinute)
                 .setRequestedTokens(SECONDS_PER_MINUTE)
@@ -69,7 +63,6 @@ class RateLimitGatewayFilterFactory extends AbstractGatewayFilterFactory<RateLim
     }
 
     private Mono<Boolean> isAllowed(String route, String client) {
-        // On another thread, because opening the Redis connection blocks.
         return Mono.defer(() -> limiter.isAllowed(route, client))
                 .subscribeOn(Schedulers.boundedElastic())
                 .timeout(REDIS_TIMEOUT)

@@ -2,6 +2,8 @@ package com.erez.shortener.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -36,6 +38,10 @@ public class ShortUrl {
 
     private Instant expiresAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ModerationStatus status;
+
     private Instant suspendedAt;
 
     @Version
@@ -43,26 +49,32 @@ public class ShortUrl {
 
     protected ShortUrl() {} // For JPA.
 
-    public ShortUrl(String code, String longUrl, Long userId, Long counterValue, Instant expiresAt) {
+    public ShortUrl(String code, String longUrl, Long userId, Long counterValue, Instant expiresAt,
+                    ModerationStatus status) {
         this.code = code;
         this.longUrl = longUrl;
         this.userId = userId;
         this.counterValue = counterValue;
         this.expiresAt = expiresAt;
+        this.status = status;
     }
 
-    public void change(String longUrl, Instant expiresAt) {
+    public void change(String longUrl, Instant expiresAt, ModerationStatus status) {
         this.longUrl = longUrl;
         this.expiresAt = expiresAt;
+        allow(status);
     }
 
     public void suspend(Instant now) {
-        if (suspendedAt == null) {
+        if (!isSuspended()) {
+            status = ModerationStatus.SUSPENDED;
             suspendedAt = now;
         }
     }
 
-    public void restore() {
+    /** ACTIVE or PENDING, as the website check says. */
+    public void allow(ModerationStatus status) {
+        this.status = status;
         suspendedAt = null;
     }
 
@@ -86,8 +98,12 @@ public class ShortUrl {
         return expiresAt;
     }
 
+    public ModerationStatus getStatus() {
+        return status;
+    }
+
     public boolean isSuspended() {
-        return suspendedAt != null;
+        return status == ModerationStatus.SUSPENDED;
     }
 
     public long getVersion() {

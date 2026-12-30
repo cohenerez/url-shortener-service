@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 class RedisConfig {
 
-    /** While disconnected, fail at once instead of making every request wait for the timeout. */
     @Bean
     LettuceClientOptionsBuilderCustomizer redisFailsFast() {
         return options -> options.disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS);

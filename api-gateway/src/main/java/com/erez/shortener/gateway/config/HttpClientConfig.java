@@ -15,7 +15,6 @@ class HttpClientConfig {
         return client -> client.resolver(dns -> dns.cacheMaxTimeToLive(Duration.ofSeconds(5)));
     }
 
-    /** Starts when the whole request was sent, so a slow client does not make a service look slow. */
     @Bean
     HttpClientCustomizer answerTimeout(@Value("${gateway.answer-timeout}") Duration timeout) {
         return client -> client.responseTimeout(timeout);

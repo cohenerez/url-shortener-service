@@ -86,7 +86,7 @@ These are for administrators. Others get 403.
 | `GET /api/v1/admin/reports` | read | Reported links, most reported first |
 | `DELETE /api/v1/admin/urls/{code}/reports` | write | Dismiss the reports of a link |
 | `GET /api/v1/admin/suspended-urls` | read | Suspended links |
-| `PUT /api/v1/admin/urls/{code}/suspension` | write | Suspend a link. `DELETE` restores it. |
+| `PUT /api/v1/admin/urls/{code}/suspension` | write | Suspend a link. `DELETE` checks the website again and restores the link. Blocked or dangerous: 400. |
 | `GET /api/v1/admin/blocked-domains` | read | Blocked websites |
 | `PUT /api/v1/admin/blocked-domains/{domain}` | write | Block a website and its subdomains. `DELETE` unblocks it. |
 
@@ -99,10 +99,19 @@ Too many requests: 429, with the seconds to wait in the `Retry-After` header.
 
 | Protection | How it works |
 | --- | --- |
-| Website check | New and changed links are checked with Google Safe Browsing, and dangerous websites are refused. This needs a key, see below. |
+| Website check | New, changed and restored links are checked with Google Safe Browsing, and dangerous websites are refused. This needs a key, see below. |
 | Blocked websites | Administrators can block a website and its subdomains. New links to it are refused. Existing ones stop within 5 seconds and work again when it is unblocked. |
 | Reports | Anyone can report a link at `/app/report`, without logging in. A report alone never disables a link. Otherwise anyone could switch off other people's links. |
 | Suspension | Administrators can suspend a link. It stops at once, and its owner cannot change or delete it until it is restored. |
+
+Every visit follows the moderation status of the link. Only visits that are let through count as clicks.
+
+| Status | Meaning | Visitors |
+| --- | --- | --- |
+| `ACTIVE` | No problem is known | Redirected |
+| `PENDING` | Google did not answer. It is asked again every minute, and then the link becomes active or suspended. | Redirected |
+| `SUSPENDED` | Stopped by an administrator, or because Google later called the website dangerous | 403 |
+| `BLOCKED` | The website is blocked. This is not saved with the link. It follows from the list of blocked websites, so it applies to all links at once. | 403 |
 
 **Administrators** use the Admin page of the site. To appoint one, let them create an account, run this
 command with their email, and let them reload the site:
@@ -124,10 +133,10 @@ Put the key in a file named `.env` next to `docker-compose.yml`, and start the s
 SAFE_BROWSING_API_KEY=your-key
 ```
 
-- Google then receives the long URL of every new or changed link.
+- Google then receives the long URL of every new, changed or restored link.
 - It is free for non-commercial use only. A business must use Google's Web Risk API instead.
 - Google's list is not complete and can contain mistakes. If Google does not answer within 2 seconds, the
-  link is created without the check.
+  link works anyway and is checked later.
 
 ## The code
 
@@ -137,13 +146,13 @@ controller, and only repositories talk to PostgreSQL.
 | Package | What belongs there | Examples |
 | --- | --- | --- |
 | `controller` | HTTP requests and responses | `UrlWriteController`, `RedirectController` |
-| `service` | Business rules | `UrlWriteService`, `ModerationService`, `ClickRecorder` |
+| `service` | Business rules | `UrlWriteService`, `WebsiteCheck`, `ModerationService`, `ClickRecorder` |
 | `repository` | Database access with Spring Data JPA | `UrlWriteRepository`, `ClickStatsRepository` |
-| `model` | JPA entities and other core types | `ShortUrl`, `User`, `AbuseReport`, `RedirectTarget` |
+| `model` | JPA entities and other core types | `ShortUrl`, `ModerationStatus`, `User`, `RedirectTarget` |
 | `dto` | Data shown to API clients | `UrlResponse`, `DayClicks` |
 | `cache` | The Redis cache of redirect targets | `RedirectCache` |
 | `security` | API keys, sessions and administrators | `AuthenticationInterceptor`, `CurrentUserResolver` |
-| `scheduler` | Jobs that run on a timer | `ExpiredUrlCleanup`, `ExpiredSessionCleanup` |
+| `scheduler` | Jobs that run on a timer | `PendingUrlCheck`, `ExpiredUrlCleanup` |
 | `exception` | Errors and how they are answered | `ApiException`, `ApiExceptionHandler` |
 | `config` | Settings and Spring setup | `ShortenerProperties`, `JpaConfig` |
 
@@ -164,7 +173,7 @@ sequenceDiagram
     participant K as RedirectCache
     C->>S: create
     S->>S: check the URL (LongUrlValidator)
-    S->>S: check the website (DomainBlacklist, SafeBrowsing)
+    S->>S: check the website (WebsiteCheck)
     S->>N: next number (skipped for an alias)
     S->>S: number to code (ShortCodes)
     S->>R: insert
@@ -213,13 +222,13 @@ from other sites. The site and the API share one address, so no CORS settings ar
 | --- | --- | --- |
 | `users` | `User` | Name, either an API key hash or an email and password hash, and whether they are an administrator |
 | `sessions` | `LoginSession` | Who is logged in on the site, and until when |
-| `urls` | `ShortUrl` | Code, long URL, owner, expiration, suspension, and version |
+| `urls` | `ShortUrl` | Code, long URL, owner, expiration, moderation status, and version |
 | `click_stats` | `ClickStats` | Clicks per link, day and referrer |
 | `abuse_reports` | `AbuseReport` | Reports that no administrator has handled yet |
 | `blocked_domains` | `BlockedDomain` | Websites that links may not lead to |
 
 Flyway creates the tables from `common/src/main/resources/db/migration`; Hibernate never changes them. To
-change a table, add a new file such as `V5__add_something.sql` and update the entity. Do not edit a
+change a table, add a new file such as `V6__add_something.sql` and update the entity. Do not edit a
 migration that has already run, not even its comments: Flyway notices, and the services do not start.
 
 Saving clicks is the one native SQL query. It inserts a row or adds to it in a single step, which JPA
@@ -256,8 +265,10 @@ a marker in the cache for an hour, so that a late change cannot bring the link b
 visitors never wait for analytics. If an instance crashes, up to 5 seconds of its clicks are lost. Only
 the referrer's host name is stored, and nothing about the visitor.
 
-**Blocked websites.** Each service keeps the list in memory and reads it again every 5 seconds, so checking it
-does not slow down redirects. Because it is checked on every visit, blocking also stops existing links.
+**Blocked websites.** Each service keeps the list in memory, so checking it does not slow down redirects. Because
+it is checked on every visit, blocking also stops existing links. The list is read again every 2 seconds, on a timer
+that other work such as saving clicks cannot delay, and the query may take 3 seconds. So a blocked website stops
+within 5 seconds, which `BlockingSpeedTest` checks. While PostgreSQL does not answer, the last list stays in use.
 
 **Slow and broken services.** Nobody should wait long for something that is broken, so calls have a time limit.
 The first two in this table also have a circuit breaker from
@@ -268,7 +279,7 @@ works again.
 | Call | Time limit | If it fails | Circuit breaker |
 | --- | --- | --- | --- |
 | Gateway to a service | 2 s to connect, 5 s to answer | 503 or 504 | 503 at once, for 5 s |
-| `write-service` to Google | 2 s | The link is created without the check | Google is not asked for 10 s |
+| `write-service` to Google | 2 s | The link works, and Google is asked again every minute | Google is not asked for 10 s |
 | `read-service` to PostgreSQL | 3 s | 503, but links in the cache keep working | |
 | Services to Redis | 50 ms | Redirects use PostgreSQL instead | |
 
@@ -337,7 +348,7 @@ The target is 1 billion URLs and 100 million daily users.
   already reserved and then answers 503. Redirects, aliases and edits keep working.
 - If Redis or `write-service` fails at the moment a link is created, changed or deleted, visitors can get the
   old answer for up to an hour.
-- The website check happens when a link is created or changed. If a website turns dangerous later, only a
+- The website check happens when a link is created, changed or restored. If a website turns dangerous later, only a
   report brings it to light. A link can also lead to a harmless page that forwards visitors to a harmful one.
 - If `read-service` starts while PostgreSQL is down, it does not know the blocked websites until PostgreSQL is
   back. Suspended links in the cache are still refused.

@@ -30,8 +30,7 @@ import org.testcontainers.lifecycle.Startables;
         "shortener.redis-command-timeout=500ms",
         "spring.datasource.hikari.data-source-properties.socketTimeout=1",
         // Tests save the clicks themselves.
-        "shortener.analytics.flush-interval=1h",
-        "shortener.blacklist-refresh-interval=1h"
+        "shortener.analytics.flush-interval=1h"
 })
 public abstract class IntegrationTest {
 

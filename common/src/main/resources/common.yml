@@ -66,5 +66,6 @@ shortener:
   cache:
     ttl: 1h
     negative-ttl: 30s
-  # How soon a newly blocked domain stops working.
-  blacklist-refresh-interval: 5s
+  # The admin page promises that a blocked website stops within 5 seconds: this interval, and at most
+  # 3 seconds for the query.
+  blacklist-refresh-interval: 2s

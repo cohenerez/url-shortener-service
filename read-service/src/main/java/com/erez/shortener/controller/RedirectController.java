@@ -43,14 +43,13 @@ public class RedirectController {
         if (target == RedirectTarget.MISSING) {
             throw ApiException.notFound();
         }
-        if (target.suspended()) {
-            throw ApiException.suspended();
+        switch (blacklist.statusOf(target)) {
+            case SUSPENDED -> throw ApiException.suspended();
+            case BLOCKED -> throw ApiException.blockedWebsite();
+            case ACTIVE, PENDING -> { }
         }
         if (target.isExpiredAt(clock.instant())) {
             throw ApiException.gone();
-        }
-        if (blacklist.blocks(target.longUrl())) {
-            throw ApiException.blockedWebsite();
         }
         if ("GET".equals(request.getMethod())) {
             clicks.record(target.urlId(), referrer);

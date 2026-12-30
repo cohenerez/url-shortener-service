@@ -1,5 +1,6 @@
 package com.erez.shortener.repository;
 
+import com.erez.shortener.model.ModerationStatus;
 import com.erez.shortener.model.ShortUrl;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
@@ -33,9 +34,10 @@ public interface UrlWriteRepository extends JpaRepository<ShortUrl, Long> {
 
     /** A suspended URL is returned as it is. */
     @Transactional
-    default Optional<ShortUrl> updateOwned(String code, long userId, String longUrl, Instant expiresAt) {
+    default Optional<ShortUrl> updateOwned(String code, long userId, String longUrl, Instant expiresAt,
+                                          ModerationStatus status) {
         Optional<ShortUrl> url = findByCodeAndUserId(code, userId);
-        url.filter(found -> !found.isSuspended()).ifPresent(found -> found.change(longUrl, expiresAt));
+        url.filter(found -> !found.isSuspended()).ifPresent(found -> found.change(longUrl, expiresAt, status));
         return url;
     }
 
@@ -55,11 +57,15 @@ public interface UrlWriteRepository extends JpaRepository<ShortUrl, Long> {
     }
 
     @Transactional
-    default Optional<ShortUrl> restore(String code) {
+    default Optional<ShortUrl> restore(String code, ModerationStatus status) {
         Optional<ShortUrl> url = findAndLockByCode(code);
-        url.ifPresent(ShortUrl::restore);
+        url.filter(ShortUrl::isSuspended).ifPresent(found -> found.allow(status));
         return url;
     }
+
+    /** In random order, so that a URL for which Google always fails does not hold up the others. */
+    @Query("select u from ShortUrl u where u.status = PENDING order by random()")
+    List<ShortUrl> findPending(Limit limit);
 
     /** Returns the ids of the deleted URLs. */
     @Transactional

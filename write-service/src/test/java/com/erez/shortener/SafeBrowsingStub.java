@@ -19,6 +19,9 @@ public class SafeBrowsingStub {
 
     public record Request(String address, String apiKey) {}
 
+    /** While true, it fails for every website. */
+    public volatile boolean down;
+
     public final List<Request> requests = new CopyOnWriteArrayList<>();
     private final HttpServer server;
 
@@ -46,10 +49,12 @@ public class SafeBrowsingStub {
         }
         String threat = query.contains(DANGEROUS)
                 ? "\"threats\": [{\"url\": \"malware.example/\", \"threatTypes\": [\"MALWARE\"]}], " : "";
-        byte[] body = ("{" + threat + "\"cacheDuration\": \"300s\"}").getBytes();
+        boolean wrongKey = !"test-key".equals(exchange.getRequestHeaders().getFirst("X-Goog-Api-Key"));
+        byte[] body = (wrongKey ? "{\"error\": {\"details\": [{\"reason\": \"API_KEY_INVALID\"}]}}"
+                : "{" + threat + "\"cacheDuration\": \"300s\"}").getBytes();
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
         exchange.sendResponseHeaders(
-                query.contains(FAILS) ? 500 : query.contains(REFUSED) ? 400 : 200, body.length);
+                down || query.contains(FAILS) ? 500 : wrongKey || query.contains(REFUSED) ? 400 : 200, body.length);
         exchange.getResponseBody().write(body);
         exchange.close();
     }

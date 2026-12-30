@@ -93,7 +93,7 @@ button:disabled { opacity: .6; cursor: default; }
 .error { color: var(--danger); background: #fdecea; border-radius: 8px; padding: .625rem .875rem; width: 100%; margin: 0; }
 .qr { display: grid; justify-items: start; gap: .75rem; margin-bottom: 1rem; }
 
-dialog { border: 0; border-radius: 12px; padding: 1.5rem; width: min(32rem, calc(100vw - 2rem)); color: inherit; }
+dialog { margin: auto; border: 0; border-radius: 12px; padding: 1.5rem; width: min(32rem, calc(100vw - 2rem)); color: inherit; }
 dialog::backdrop { background: rgb(23 32 51 / 50%); }
 dialog h2 { overflow-wrap: anywhere; }
 dialog .row.end { justify-content: flex-end; }

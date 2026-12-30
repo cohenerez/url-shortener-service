@@ -44,6 +44,7 @@ import org.testcontainers.lifecycle.Startables;
         "shortener.cleanup.batch-size=2",
         "shortener.blacklist-refresh-interval=1h",
         "shortener.safe-browsing.api-key=test-key",
+        "shortener.safe-browsing.retry-interval=1h",
         "resilience4j.timelimiter.instances.google.timeout-duration=1s",
         "resilience4j.circuitbreaker.instances.google.wait-duration-in-open-state=1s"
 })

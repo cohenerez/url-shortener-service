@@ -4,6 +4,7 @@ import com.erez.shortener.cache.RedirectCache;
 import com.erez.shortener.exception.ApiException;
 import com.erez.shortener.model.AbuseReport;
 import com.erez.shortener.model.BlockedDomain;
+import com.erez.shortener.model.ModerationStatus;
 import com.erez.shortener.model.RedirectTarget;
 import com.erez.shortener.model.ShortUrl;
 import com.erez.shortener.repository.AbuseReportRepository;
@@ -13,10 +14,15 @@ import java.net.IDN;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ModerationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ModerationService.class);
 
     /** Enough to judge a link, and nobody can fill the database with reports. */
     static final int MAX_REPORTS_PER_URL = 50;
@@ -28,16 +34,18 @@ public class ModerationService {
     private final AbuseReportRepository reports;
     private final BlockedDomainRepository blockedDomains;
     private final DomainBlacklist blacklist;
+    private final WebsiteCheck websites;
     private final RedirectCache cache;
     private final Clock clock;
 
     public ModerationService(UrlWriteRepository urls, AbuseReportRepository reports,
                              BlockedDomainRepository blockedDomains, DomainBlacklist blacklist,
-                             RedirectCache cache, Clock clock) {
+                             WebsiteCheck websites, RedirectCache cache, Clock clock) {
         this.urls = urls;
         this.reports = reports;
         this.blockedDomains = blockedDomains;
         this.blacklist = blacklist;
+        this.websites = websites;
         this.cache = cache;
         this.clock = clock;
     }
@@ -59,7 +67,29 @@ public class ModerationService {
     }
 
     public void restore(String code) {
-        applyAtOnce(urls.restore(code));
+        ShortUrl url = urls.findByCode(code).orElseThrow(ApiException::notFound);
+        applyAtOnce(urls.restore(code, websites.check(url.getLongUrl())));
+    }
+
+    /** One transaction with the cache: if Redis is down, the link stays PENDING, and the check is repeated. */
+    @Transactional
+    public void finishCheck(ShortUrl checked, boolean dangerous) {
+        ShortUrl url = urls.findAndLockByCode(checked.getCode()).orElse(null);
+        if (url == null || url.getStatus() != ModerationStatus.PENDING
+                || !url.getLongUrl().equals(checked.getLongUrl())) {
+            return;
+        }
+        if (dangerous) {
+            url.suspend(clock.instant());
+            reports.deleteByUrlId(url.getId());
+        } else {
+            url.allow(ModerationStatus.ACTIVE);
+        }
+        urls.flush();
+        applyAtOnce(Optional.of(url));
+        if (dangerous) {
+            log.info("Suspended {}: Google Safe Browsing now says that its website is dangerous", url.getCode());
+        }
     }
 
     public void block(String domain) {

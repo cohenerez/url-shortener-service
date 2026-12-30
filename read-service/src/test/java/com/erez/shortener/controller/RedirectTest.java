@@ -3,11 +3,18 @@ package com.erez.shortener.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.erez.shortener.IntegrationTest;
+import com.erez.shortener.model.ModerationStatus;
 import com.erez.shortener.model.RedirectTarget;
+import com.erez.shortener.service.ClickRecorder;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class RedirectTest extends IntegrationTest {
+
+    @Autowired private ClickRecorder clicks;
 
     @Test
     void redirectsWithoutBrowserCaching() throws Exception {
@@ -31,7 +38,7 @@ class RedirectTest extends IntegrationTest {
     @Test
     void aliasWorksRightAfterItWasMissed() throws Exception {
         assertThat(visit("soon").statusCode()).isEqualTo(404);
-        cache.put("soon", new RedirectTarget(1, 0, TARGET, null, false)); // As write-service does.
+        cache.put("soon", new RedirectTarget(1, 0, TARGET, null, ModerationStatus.ACTIVE)); // As write-service does.
         assertThat(visit("soon").statusCode()).isEqualTo(302);
     }
 
@@ -42,15 +49,44 @@ class RedirectTest extends IntegrationTest {
         assertThat(visit("brief").statusCode()).isEqualTo(302);
 
         jdbc.update("UPDATE urls SET expires_at = now() - interval '1 minute'");
-        redis.delete("shortener:url:v2:brief");
+        redis.delete("shortener:url:v3:brief");
         assertThat(visit("brief").statusCode()).isEqualTo(410);
         assertThat(visit("brief").statusCode()).as("from the cache").isEqualTo(410);
+    }
+
+    /** From the database and from the cache. Only visits that are let through count as clicks. */
+    @ParameterizedTest
+    @EnumSource
+    void everyStatusIsEnforced(ModerationStatus status) throws Exception {
+        addUrl("link");
+        int expected = switch (status) {
+            case ACTIVE -> 302;
+            case PENDING -> {
+                jdbc.update("UPDATE urls SET status = 'PENDING'");
+                yield 302;
+            }
+            case SUSPENDED -> {
+                jdbc.update("UPDATE urls SET status = 'SUSPENDED', suspended_at = now()");
+                yield 403;
+            }
+            case BLOCKED -> {
+                jdbc.update("INSERT INTO blocked_domains VALUES ('example.com')");
+                blacklist.refresh();
+                yield 403;
+            }
+        };
+        assertThat(visit("link").statusCode()).isEqualTo(expected);
+        assertThat(visit("link").statusCode()).as("from the cache").isEqualTo(expected);
+
+        clicks.flush();
+        assertThat(jdbc.queryForObject("SELECT coalesce(sum(clicks), 0) FROM click_stats", Long.class))
+                .isEqualTo(expected == 302 ? 2 : 0);
     }
 
     @Test
     void suspendedUrlIsRefused() throws Exception {
         addUrl("harmful");
-        jdbc.update("UPDATE urls SET suspended_at = now()");
+        jdbc.update("UPDATE urls SET status = 'SUSPENDED', suspended_at = now()");
         assertThat(visit("harmful").statusCode()).isEqualTo(403);
 
         jdbc.update("DELETE FROM urls");

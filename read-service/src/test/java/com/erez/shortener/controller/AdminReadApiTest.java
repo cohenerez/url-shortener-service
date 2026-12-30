@@ -47,7 +47,7 @@ class AdminReadApiTest extends IntegrationTest {
     void showsSuspendedLinksAndBlockedWebsites() throws Exception {
         addUrl("fine");
         addUrl("bad");
-        jdbc.update("UPDATE urls SET suspended_at = now() WHERE code = 'bad'");
+        jdbc.update("UPDATE urls SET status = 'SUSPENDED', suspended_at = now() WHERE code = 'bad'");
         jdbc.update("INSERT INTO blocked_domains VALUES ('b.example'), ('a.example')");
 
         JsonNode suspended = body(get("/api/v1/admin/suspended-urls"));
