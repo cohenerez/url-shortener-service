@@ -8,15 +8,23 @@ export function withoutScheme(url: string) {
   return url.replace(/^https?:\/\//, '');
 }
 
+/** The same rule as in the backend. */
+const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
+
 /** Takes a whole short link or only its ending. */
 export function codeOf(link: string) {
-  const text = link.trim();
-  if (!text.includes('/')) return text;
-  const address = withScheme(text);
-  if (!URL.canParse(address) || new URL(address).hostname !== window.location.hostname) {
-    throw new Error('This is not one of our links.');
+  let code = link.trim();
+  if (code.includes('/')) {
+    const address = withScheme(code);
+    if (!URL.canParse(address) || new URL(address).hostname !== window.location.hostname) {
+      throw new Error('This is not one of our links.');
+    }
+    code = new URL(address).pathname.replace(/^\/|\/$/g, '');
   }
-  return new URL(address).pathname.split('/')[1];
+  if (!CODE_PATTERN.test(code)) {
+    throw new Error('Enter a short link, or only its ending: 3 to 32 letters, digits, - or _.');
+  }
+  return code;
 }
 
 /** Takes the name of a website or any address on it. */
